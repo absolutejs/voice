@@ -360,6 +360,16 @@ const createFakeTTSAdapter = (options: { supportsCancel?: boolean } = {}) => {
 
   return {
     adapter,
+    emitError: async (recoverable: boolean) => {
+      const current = sessions.at(-1);
+      if (!current) throw new Error("No TTS session");
+      await current.emit("error", {
+        type: "error",
+        error: new Error("ElevenLabs payment_issue"),
+        code: "payment_issue",
+        recoverable,
+      });
+    },
     getCancelReasons: () => cancelReasons,
     getCloseCalls: () => closeCalls,
     getOpenCalls: () => openCalls,
@@ -4747,3 +4757,74 @@ test("failed provider generation speaks the recovery prompt and preserves the us
     (await trace.list({ type: "turn.committed" }))[0]?.payload,
   ).toMatchObject({ text: "Keep my answer" });
 });
+
+for (const recoverable of [false, true]) {
+  test(`TTS provider failure retains server lifecycle (recoverable=${recoverable})`, async () => {
+    const store = createVoiceMemoryStore();
+    const trace = createVoiceMemoryTraceEventStore();
+    const adapter = createFakeAdapter();
+    const tts = createFakeTTSAdapter();
+    const socket = createMockSocket();
+    const routeErrors: string[] = [];
+    const ends: string[] = [];
+    const session = createVoiceSession({
+      context: {},
+      id: `tts-failure-${recoverable}`,
+      logger: {},
+      reconnect: {
+        maxAttempts: 1,
+        strategy: "resume-last-turn",
+        timeout: 5000,
+      },
+      route: {
+        onComplete: async () => {},
+        onTurn: async () => ({ assistantText: "Partial reply" }),
+        onError: async ({ error }) => {
+          routeErrors.push(String(error));
+        },
+        onCallEnd: async ({ disposition }) => {
+          ends.push(disposition);
+        },
+      },
+      socket: socket.socket,
+      store,
+      stt: adapter.adapter,
+      trace,
+      tts: tts.adapter,
+      turnDetection: {
+        silenceMs: 20,
+        speechThreshold: 0.01,
+        transcriptStabilityMs: 5,
+      },
+    });
+    await session.connect(socket.socket);
+    await adapter.emitCurrent("final", {
+      receivedAt: Date.now(),
+      transcript: { id: "turn", text: "hello", isFinal: true },
+      type: "final",
+    });
+    await session.commitTurn("manual");
+    expect(tts.getSentTexts()).toEqual(["Partial reply"]);
+    await tts.emitError(recoverable);
+    const snapshot = await session.snapshot();
+    expect(snapshot.status).toBe(recoverable ? "active" : "failed");
+    const errors = await trace.list({ type: "session.error" });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.payload).toMatchObject({
+      error: "ElevenLabs payment_issue",
+      code: "payment_issue",
+      recoverable,
+    });
+    expect(routeErrors.length).toBe(recoverable ? 0 : 1);
+    expect(ends).toEqual(recoverable ? [] : ["failed"]);
+    if (!recoverable) {
+      await tts.emitError(false);
+      await session.snapshot();
+      expect(await trace.list({ type: "session.error" })).toHaveLength(1);
+      expect(tts.getCloseCalls()).toBe(1);
+    }
+    await session.close("client disconnected");
+    if (!recoverable)
+      expect((await session.snapshot()).call?.disposition).toBe("failed");
+  });
+}

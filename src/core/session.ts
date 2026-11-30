@@ -3166,11 +3166,10 @@ export const createVoiceSession = <
             return;
           }
 
-          await send({
-            message: toError(event.error).message,
-            recoverable: event.recoverable,
-            type: "error",
-          });
+          // TTS errors have the same terminal/recoverable contract as STT.
+          // Sending only the browser error left the server active, so a later
+          // disconnect mislabeled a provider failure as an abandoned call.
+          await handleError(event);
         });
       });
       openedSession.on("close", () => {

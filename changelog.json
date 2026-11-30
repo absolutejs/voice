@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Preserve TTS provider failures in server session state and lifecycle traces; terminal failures close once and recoverable failures remain active.",
+					"symbols": [
+						"createVoiceSession"
+					]
+				}
+			],
+			"date": "2026-11-30",
+			"version": "0.0.22-beta.681"
+		},
+		{
+			"changes": [
+				{
 					"detail": "Elysia 2.0.0-rc.0 renamed every lifecycle hook to its `on` form and removed setup/cleanup (now onStart/onStop). This package now builds and tests against Elysia 2.0.0-rc.0 and requires `elysia ^2.0.0-rc.0`, which also accepts later release candidates and 2.0.0. Its route-auth plugin's hooks are renamed to match.",
 					"kind": "breaking",
 					"migration": {
