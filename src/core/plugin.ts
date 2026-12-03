@@ -1576,6 +1576,10 @@ export const voice = <
       },
       message: async (ws, raw) => {
         if (!(await waitForSocketAuthorization(ws))) {
+          // Audio/ping frames can already be queued when a normal close starts.
+          // Preserve the original terminal reason; shutdown is not an auth denial.
+          if (closedSockets.has(socketIdentity(ws)) || !socketIsOpen(ws))
+            return;
           ws.close(4401, "unauthorized");
 
           return;

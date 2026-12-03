@@ -6,6 +6,16 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Preserve normal WebSocket shutdown reasons when queued audio or ping frames arrive during close; continue rejecting unauthorized live sockets."
+				}
+			],
+			"date": "2026-12-03",
+			"version": "0.0.22-beta.682"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "Preserve TTS provider failures in server session state and lifecycle traces; terminal failures close once and recoverable failures remain active.",
 					"symbols": [
 						"createVoiceSession"
