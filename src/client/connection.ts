@@ -5,6 +5,7 @@ import type {
 } from "../core/types";
 
 const WS_OPEN = 1;
+
 const WS_CLOSED = 3;
 const WS_NORMAL_CLOSURE = 1000;
 const WS_UNAUTHORIZED = 4401;
@@ -21,6 +22,19 @@ const DEFAULT_PREPARE_RECONNECT_TIMEOUT_MS = 10_000;
 const MAX_PENDING_CONTROL_MESSAGES = 100;
 const RECONNECT_BASE_DELAY_MS = 500;
 const DEFAULT_RECONNECT_MAX_DELAY_MS = 8_000;
+
+const isArrayBufferBacked = (
+  value: Uint8Array,
+): value is Uint8Array<ArrayBuffer> => value.buffer instanceof ArrayBuffer;
+
+/* WebSocket.send takes bytes backed by an ArrayBuffer; a view over a
+ * SharedArrayBuffer is copied into one first. */
+const toSendable = (value: string | Uint8Array | ArrayBuffer) => {
+  if (typeof value === "string" || value instanceof ArrayBuffer) return value;
+  if (isArrayBufferBacked(value)) return value;
+
+  return new Uint8Array(value);
+};
 
 /** Exponential reconnect backoff for attempt N (1-based): baseMs doubles each
  *  attempt, capped at maxDelayMs. Exported so the backoff window is unit-tested
@@ -488,7 +502,7 @@ export const createVoiceConnection = (
   const sendSerialized = (value: string | Uint8Array | ArrayBuffer) => {
     if (disposed) return;
     if (state.ws?.readyState === WS_OPEN) {
-      state.ws.send(value);
+      state.ws.send(toSendable(value));
 
       return;
     }

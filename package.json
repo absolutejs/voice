@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.0.22-beta.684",
+  "version": "0.0.22-beta.685",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -21,7 +21,7 @@
   "license": "BUSL-1.1",
   "author": "Alex Kahn",
   "scripts": {
-    "build": "rm -rf dist && bun build ./src/index.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts --outdir dist --root ./src --target bun --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external @sinclair/typebox --external '@sinclair/typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts --outdir dist --root ./src --target bun --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
     "config": "absolute config",
     "format": "absolute prettier --write",
     "knip": "knip",
@@ -144,14 +144,14 @@
     }
   },
   "dependencies": {
-    "@absolutejs/manifest": "0.9.0",
-    "@absolutejs/media": "^0.0.1-beta.25",
-    "@sinclair/typebox": "0.34.52"
+    "@absolutejs/manifest": "^0.10.0",
+    "@absolutejs/media": "^0.0.1-beta.26",
+    "typebox": "^1.4.8"
   },
   "devDependencies": {
-    "@absolutejs/absolute": "0.20.0-beta.0",
-    "@absolutejs/ai": "0.0.47",
-    "@absolutejs/changelog": "^0.6.0",
+    "@absolutejs/absolute": "0.20.0-beta.492",
+    "@absolutejs/ai": "0.9.4",
+    "@absolutejs/changelog": "^0.9.1",
     "@angular/core": "22.0.8",
     "@electric-sql/pglite": "^0.4.5",
     "@eslint/js": "^10.0.1",

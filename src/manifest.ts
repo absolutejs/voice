@@ -3,7 +3,7 @@ import {
   defineManifest,
   toolFactory,
 } from "@absolutejs/manifest";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import type { VoiceFileStoreOptions } from "./core/fileStore";
 import type { VoicePostgresStoreOptions } from "./core/postgresStore";
 import type { VoiceSQLiteStoreOptions } from "./core/sqliteStore";
