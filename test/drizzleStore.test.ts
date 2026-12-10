@@ -56,7 +56,7 @@ const createTableSql = (table: PgTable) => {
 const createDrizzleTestDb = async () => {
   const client = new PGlite();
   testClients.add(client);
-  const db = drizzle(client, { schema: voiceDrizzleSchema });
+  const db = drizzle({ client });
 
   for (const table of Object.values(voiceDrizzleSchema)) {
     await db.execute(sql.raw(createTableSql(table)));

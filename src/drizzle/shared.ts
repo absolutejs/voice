@@ -21,7 +21,7 @@ export const voiceDocumentTable = (name: string) =>
 export type VoiceDrizzleDocumentTable = ReturnType<typeof voiceDocumentTable>;
 
 // Any Drizzle Postgres database, regardless of the schema it was created with.
-// Widening TFullSchema/TSchema lets callers pass a `drizzle(client, { schema })`
+// Widening TFullSchema/TSchema lets callers pass a `drizzle({ client, relations })`
 // instance (neon-http, node-postgres, pglite, …) carrying their own tables.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- constraint bound only; concrete DB infers at the call site
 export type VoiceDrizzleDatabase = PgAsyncDatabase<any, any>;
