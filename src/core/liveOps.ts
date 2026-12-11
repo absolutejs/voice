@@ -1,6 +1,10 @@
 import { assertVoiceEvidence } from "../internal/evidence";
 import { Elysia } from "elysia";
 import { createVoiceAuditEvent, type VoiceAuditEventStore } from "./audit";
+import {
+  VOICE_LIVE_OPS_ACTIONS,
+  type VoiceLiveOpsAction,
+} from "./liveOpsActions";
 import { createVoiceTraceEvent, type VoiceTraceEventStore } from "./trace";
 import type { VoiceOperationsRecord } from "./operationsRecord";
 import type { VoiceOpsActionHistoryReport } from "./opsActionAuditRoutes";
@@ -10,19 +14,8 @@ import type {
 } from "./opsRecovery";
 import type { VoiceOpsStatusReport } from "./opsStatus";
 
-export const VOICE_LIVE_OPS_ACTIONS = [
-  "assign",
-  "create-task",
-  "escalate",
-  "force-handoff",
-  "inject-instruction",
-  "operator-takeover",
-  "pause-assistant",
-  "resume-assistant",
-  "tag",
-] as const;
-
-export type VoiceLiveOpsAction = (typeof VOICE_LIVE_OPS_ACTIONS)[number];
+export { VOICE_LIVE_OPS_ACTIONS };
+export type { VoiceLiveOpsAction };
 
 export type VoiceLiveOpsControlStatus =
   | "assistant-paused"

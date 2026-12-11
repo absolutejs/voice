@@ -6,6 +6,21 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Browser bundles of @absolutejs/voice/client, /react, /vue and /svelte no longer reach Elysia or a require() of bun:sqlite: the proof-trends and live-ops widgets took formatVoiceProofTrendAge and VOICE_LIVE_OPS_ACTIONS from the server route modules, which dragged those modules into every client bundle. Both now live in browser-safe modules and are still exported from the same places (VoiceLiveOpsService's action type is unchanged; only its declared member order moved). The stray require() made Bun 1.4.x wrap ESM packages such as typebox in lazy inits that code-split chunks could read before they ran, crashing pages with \"Cannot read properties of undefined\".",
+					"symbols": [
+						"formatVoiceProofTrendAge",
+						"VOICE_LIVE_OPS_ACTIONS",
+						"VoiceLiveOpsService"
+					]
+				}
+			],
+			"date": "2026-12-11",
+			"version": "0.0.22-beta.688"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "createAnthropicVoiceAssistantModel no longer sends settings the newest Claude models refuse: temperature is left out for models that reject sampling (Opus 4.7 and later Opus, Sonnet 5+, Haiku 5+, Fable, Mythos), and a new thinking option (default off) keeps spoken turns fast on models that think unasked: disabled on Haiku 5.5, between_tools on Sonnet 5.5, low effort on Opus 5.5, Fable and Mythos, which can't turn thinking off",
 					"symbols": [
 						"createAnthropicVoiceAssistantModel",

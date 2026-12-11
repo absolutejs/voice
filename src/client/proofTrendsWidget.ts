@@ -1,8 +1,6 @@
 import { escapeHtml } from "../internal/html";
-import {
-  formatVoiceProofTrendAge,
-  type VoiceProofTrendReport,
-} from "../core/proofTrends";
+import { formatVoiceProofTrendAge } from "../core/proofTrendAge";
+import type { VoiceProofTrendReport } from "../core/proofTrends";
 import {
   createVoiceProofTrendsStore,
   type VoiceProofTrendsClientOptions,

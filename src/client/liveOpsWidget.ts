@@ -2,8 +2,8 @@ import { escapeHtml } from "../internal/html";
 import {
   VOICE_LIVE_OPS_ACTIONS,
   type VoiceLiveOpsAction,
-  type VoiceLiveOpsActionInput,
-} from "../core/liveOps";
+} from "../core/liveOpsActions";
+import type { VoiceLiveOpsActionInput } from "../core/liveOps";
 import {
   createVoiceLiveOpsStore,
   type VoiceLiveOpsClientOptions,
