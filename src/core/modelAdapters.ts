@@ -91,7 +91,16 @@ export type AnthropicVoiceAssistantModelOptions = {
   maxOutputTokens?: number;
   model?: string;
   onUsage?: (usage: Record<string, unknown>) => Promise<void> | void;
+  /** Ignored for models that reject sampling settings (Opus 4.7 and later
+   *  Opus, Sonnet 5 and later, Haiku 5 and later, Fable, Mythos). */
   temperature?: number;
+  /**
+   * "off" (the default) keeps a spoken turn fast on models that think unasked:
+   * thinking is turned off where the model allows it, and runs at its lowest
+   * effort where it can't be turned off (Opus 5.5 and later, Fable, Mythos).
+   * "model-default" sends no thinking setting.
+   */
+  thinking?: "off" | "model-default";
   version?: string;
 };
 
@@ -1901,6 +1910,36 @@ const consumeAnthropicStream = async (
   return { assistantText, toolCalls: finalizeToolCalls(calls), usage };
 };
 
+// Claude models that reject temperature / top_p / top_k with a 400.
+const ANTHROPIC_NO_SAMPLING = [
+  /opus-4-[78]/,
+  /opus-5/,
+  /sonnet-5/,
+  /haiku-5/,
+  /fable-5/,
+  /mythos-5/,
+];
+// How a model turns thinking off: Opus 5.5+, Fable and Mythos can't (a 400),
+// so they run at low effort; Sonnet 5.5+ uses between_tools; models that
+// think unasked otherwise take disabled. Older models don't think unasked.
+const ANTHROPIC_THINKING_ALWAYS_ON = [/opus-5-[5-9]/, /fable-5/, /mythos-5/];
+const ANTHROPIC_BETWEEN_TOOLS_OFF = [/sonnet-5-[5-9]/];
+const ANTHROPIC_THINKS_UNASKED = [/opus-5/, /sonnet-5/, /haiku-5/];
+const matchesAny = (model: string, patterns: RegExp[]) =>
+  patterns.some((pattern) => pattern.test(model));
+
+/** Request fields that keep a spoken turn fast on the given Claude model. */
+const anthropicVoiceThinking = (model: string): Record<string, unknown> => {
+  if (matchesAny(model, ANTHROPIC_THINKING_ALWAYS_ON))
+    return { output_config: { effort: "low" } };
+  if (matchesAny(model, ANTHROPIC_BETWEEN_TOOLS_OFF))
+    return { thinking: { type: "between_tools" } };
+  if (matchesAny(model, ANTHROPIC_THINKS_UNASKED))
+    return { thinking: { type: "disabled" } };
+
+  return {};
+};
+
 export const createAnthropicVoiceAssistantModel = <
   TContext = unknown,
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
@@ -1913,6 +1952,11 @@ export const createAnthropicVoiceAssistantModel = <
   const fetchImpl = hardenFetch(options.fetch);
   const baseUrl = options.baseUrl ?? "https://api.anthropic.com/v1";
   const model = options.model ?? "claude-sonnet-4-5";
+  const temperature = matchesAny(model, ANTHROPIC_NO_SAMPLING)
+    ? undefined
+    : options.temperature;
+  const thinking =
+    options.thinking === "model-default" ? {} : anthropicVoiceThinking(model);
 
   return {
     generate: async (input) => {
@@ -1941,7 +1985,8 @@ export const createAnthropicVoiceAssistantModel = <
                 type: "text",
               },
             ],
-            temperature: options.temperature,
+            temperature,
+            ...thinking,
             tool_choice: input.tools.length
               ? { type: "auto" }
               : { type: "none" },

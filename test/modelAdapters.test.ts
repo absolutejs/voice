@@ -1349,3 +1349,82 @@ test("primary rate limit then backup header timeout remains a classified termina
     },
   ]);
 });
+
+const anthropicRequestFor = async (
+  model: string,
+  extra: { temperature?: number; thinking?: "off" | "model-default" } = {},
+) => {
+  const requests: Array<Record<string, unknown>> = [];
+  const voiceModel = createAnthropicVoiceAssistantModel({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return sseResponse([
+        { message: { usage: { input_tokens: 1 } }, type: "message_start" },
+        { type: "message_delta", usage: { output_tokens: 1 } },
+      ]);
+    },
+    model,
+    ...extra,
+  });
+  await voiceModel.generate(createInput());
+  const body = requests[0] ?? {};
+
+  return {
+    effort: body.output_config,
+    temperature: body.temperature,
+    thinking: body.thinking,
+  };
+};
+
+test("createAnthropicVoiceAssistantModel never sends settings the newest Claude models refuse", async () => {
+  for (const model of [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-fable-5-2",
+    "claude-opus-4-8",
+  ])
+    expect(
+      (await anthropicRequestFor(model, { temperature: 0.7 })).temperature,
+    ).toBeUndefined();
+  expect(
+    (await anthropicRequestFor("claude-sonnet-4-6", { temperature: 0.7 }))
+      .temperature,
+  ).toBe(0.7);
+  expect(
+    (await anthropicRequestFor("claude-haiku-4-5", { temperature: 0.7 }))
+      .temperature,
+  ).toBe(0.7);
+});
+
+test("createAnthropicVoiceAssistantModel keeps spoken turns fast on models that think unasked", async () => {
+  expect(await anthropicRequestFor("claude-haiku-5-5")).toEqual({
+    effort: undefined,
+    temperature: undefined,
+    thinking: { type: "disabled" },
+  });
+  expect(await anthropicRequestFor("claude-sonnet-5-5")).toEqual({
+    effort: undefined,
+    temperature: undefined,
+    thinking: { type: "between_tools" },
+  });
+  expect(await anthropicRequestFor("claude-opus-5-5")).toEqual({
+    effort: { effort: "low" },
+    temperature: undefined,
+    thinking: undefined,
+  });
+  expect(await anthropicRequestFor("claude-fable-5-2")).toEqual({
+    effort: { effort: "low" },
+    temperature: undefined,
+    thinking: undefined,
+  });
+  expect(
+    (await anthropicRequestFor("claude-sonnet-4-6")).thinking,
+  ).toBeUndefined();
+  expect(
+    await anthropicRequestFor("claude-haiku-5-5", {
+      thinking: "model-default",
+    }),
+  ).toEqual({ effort: undefined, temperature: undefined, thinking: undefined });
+});

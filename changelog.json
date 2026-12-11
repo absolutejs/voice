@@ -5,6 +5,20 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "createAnthropicVoiceAssistantModel no longer sends settings the newest Claude models refuse: temperature is left out for models that reject sampling (Opus 4.7 and later Opus, Sonnet 5+, Haiku 5+, Fable, Mythos), and a new thinking option (default off) keeps spoken turns fast on models that think unasked: disabled on Haiku 5.5, between_tools on Sonnet 5.5, low effort on Opus 5.5, Fable and Mythos, which can't turn thinking off",
+					"symbols": [
+						"createAnthropicVoiceAssistantModel",
+						"AnthropicVoiceAssistantModelOptions"
+					]
+				}
+			],
+			"date": "2026-12-11",
+			"version": "0.0.22-beta.687"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
 					"migration": {
 						"instruction": "Upgrade drizzle-orm (and drizzle-kit) to 1.0.0-rc.6 alongside this release.",
