@@ -744,7 +744,7 @@ const signHmacSHA1Base64 = async (secret: string, payload: string) => {
 const sortedParamsForSignature = (body: unknown) =>
   Object.entries(flattenPayload(body))
     .filter(([, value]) => value !== undefined && value !== null)
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([key, value]) => `${key}${String(value)}`)
     .join("");
 

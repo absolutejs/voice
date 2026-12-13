@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import {
   assertVoiceTelephonyWebhookNormalizationEvidence,
   createVoiceMemoryTraceEventStore,
@@ -489,6 +490,50 @@ test("createTwilioVoiceRoutes exposes TwiML and signed webhook routes together",
       disposition: "no-answer",
     },
   ]);
+});
+
+test("createTwilioVoiceRoutes verifies inbound form fields in Twilio case-sensitive order", async () => {
+  const routes = createTwilioVoiceRoutes({
+    context: {},
+    onComplete: async () => {},
+    onTurn: async () => undefined,
+    security: {
+      authToken: TWILIO_AUTH_TOKEN,
+      expectedAccountSid: "AC11111111111111111111111111111111",
+      publicOrigin: TWILIO_PUBLIC_ORIGIN,
+    },
+    session: createVoiceMemoryStore(),
+    stt: createFakeSTTAdapter([]),
+  });
+  const url = `${TWILIO_PUBLIC_ORIGIN}/api/voice/twilio`;
+  // Independent signing input. A round trip through our own signer would mask ordering bugs.
+  const signature = createHmac("sha1", TWILIO_AUTH_TOKEN)
+    .update(
+      url +
+        "AccountSidAC11111111111111111111111111111111CallSidCA123CallStatusringingCalled+12025550101Caller+12025550102",
+    )
+    .digest("base64");
+  const post = (caller: string) =>
+    routes.handle(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          "x-twilio-signature": signature,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          Called: "+12025550101",
+          Caller: caller,
+          CallStatus: "ringing",
+          CallSid: "CA123",
+          AccountSid: "AC11111111111111111111111111111111",
+        }),
+      }),
+    );
+  const valid = await post("+12025550102");
+  expect(valid.status).toBe(200);
+  expect(await valid.text()).toContain("<Stream");
+  expect((await post("+12025550103")).status).toBe(403);
 });
 
 test("createTwilioVoiceRoutes rejects untrusted TwiML ingress", async () => {
