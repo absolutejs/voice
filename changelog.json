@@ -6,6 +6,19 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Twilio Media Streams now read the signed WebSocket upgrade headers from the Elysia request when socket data contains only transport metadata.",
+					"symbols": [
+						"createTwilioVoiceRoutes"
+					]
+				}
+			],
+			"date": "2026-12-13",
+			"version": "0.0.22-beta.690"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "Twilio voice webhooks now sort form keys in case-sensitive order so valid incoming calls with CallSid, Called and Caller reach the voice assistant.",
 					"symbols": [
 						"signVoiceTwilioWebhook"

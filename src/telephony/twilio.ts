@@ -1,3 +1,4 @@
+import { resolveSocketHeaders } from "../core/plugin";
 import { escapeHtml } from "../internal/html";
 import { Buffer } from "node:buffer";
 import { Elysia } from "elysia";
@@ -434,45 +435,6 @@ const resolveTrustedTwilioRequestUrl = (
   const requestUrl = new URL(request.url);
 
   return `${resolveTwilioPublicOrigin(security)}${requestUrl.pathname}${requestUrl.search}`;
-};
-
-const resolveTwilioSocketHeaders = (socket: {
-  data?: unknown;
-  headers?: unknown;
-  request?: unknown;
-}) => {
-  const data =
-    socket.data && typeof socket.data === "object"
-      ? (socket.data as {
-          headers?: unknown;
-          request?: { headers?: unknown };
-        })
-      : {
-          headers: socket.headers,
-          request:
-            socket.request && typeof socket.request === "object"
-              ? (socket.request as { headers?: unknown })
-              : undefined,
-        };
-  const candidates: unknown[] = [data.request?.headers, data.headers];
-
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    if (
-      typeof candidate === "object" &&
-      "get" in candidate &&
-      typeof candidate.get === "function"
-    ) {
-      return candidate as Headers;
-    }
-    try {
-      return new Headers(candidate as HeadersInit);
-    } catch {
-      // Try the next Elysia/Bun socket header representation.
-    }
-  }
-
-  return new Headers();
 };
 
 const socketKey = (socket: object) =>
@@ -1757,7 +1719,7 @@ export const createTwilioVoiceRoutes = <
           const verification = await verifyVoiceTwilioWebhookSignature({
             authToken: options.security.authToken,
             body: {},
-            headers: resolveTwilioSocketHeaders(ws),
+            headers: resolveSocketHeaders(ws),
             url: streamVerificationUrl,
           });
           if (!verification.ok) {
