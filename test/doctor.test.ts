@@ -91,3 +91,30 @@ test("old trace data cannot prove recent provider activity", async () => {
   );
   expect(result).toMatchObject({ providers: 1, active: 0 });
 });
+
+test("recovery is independent of random trace ID order within one clock tick", async () => {
+  for (const [first, second] of [
+    ["a", "z"],
+    ["z", "a"],
+  ] as const) {
+    const failure = { ...event(100, "error", "stt"), id: first };
+    const fallback = { ...event(100, "fallback", "stt"), id: second };
+    for (const events of [
+      [failure, fallback],
+      [fallback, failure],
+    ]) {
+      expect(
+        summarizeVoiceProviderFallbackRecovery(events).unresolvedErrors,
+      ).toBe(0);
+      expect(
+        (await summarizeVoiceSessions({ events, status: "all" }))[0]
+          ?.errorCount,
+      ).toBe(0);
+    }
+    const later = { ...event(101, "error", "stt"), id: "later" };
+    expect(
+      summarizeVoiceProviderFallbackRecovery([later, failure, fallback])
+        .unresolvedErrors,
+    ).toBe(1);
+  }
+});

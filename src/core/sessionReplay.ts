@@ -184,11 +184,27 @@ const turnRecoveryKey = (event: StoredVoiceTraceEvent) =>
 const unresolvedFailures = (sorted: StoredVoiceTraceEvent[]) => {
   const failures = new Set<StoredVoiceTraceEvent>();
   const pending = new Map<string, StoredVoiceTraceEvent[]>();
-  for (const event of sorted) {
+  // Stores break timestamp ties by opaque ID. Use attempt order for
+  // simultaneous router events and put legacy fallback markers last.
+  const rank = (event: StoredVoiceTraceEvent) => {
+    const attempt = event.payload.attempt;
+    return typeof attempt === "number" && Number.isSafeInteger(attempt)
+      ? attempt
+      : 0;
+  };
+  const ordered = [...sorted].sort(
+    (a, b) =>
+      (a.at ?? 0) - (b.at ?? 0) ||
+      rank(a) - rank(b) ||
+      Number(isRecoveredProviderFallbackEvent(a)) -
+        Number(isRecoveredProviderFallbackEvent(b)),
+  );
+  for (const event of ordered) {
     const { kind, operation, selectedProvider, provider } = event.payload;
     const selected = selectedProvider ?? provider;
     const key = JSON.stringify([
       turnRecoveryKey(event),
+      Number.isFinite(event.at),
       kind ?? "llm",
       operation ?? null,
       selected,
