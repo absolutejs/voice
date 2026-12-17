@@ -5,6 +5,40 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "Count active providers and scope model, recognition and synthesis health to their own router events.",
+					"symbols": [
+						"VoiceProductionReadinessReport"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "Include required completion and route configuration in both setup recipes.",
+					"symbols": [
+						"manifest"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "Match successful router decisions to earlier failures in the same call, turn and operation.",
+					"symbols": [
+						"summarizeVoiceProviderFallbackRecovery"
+					]
+				},
+				{
+					"kind": "added",
+					"summary": "Project readiness gates and coverage into redacted Doctor reports.",
+					"symbols": [
+						"inspectVoiceReadiness"
+					]
+				}
+			],
+			"date": "2026-12-17",
+			"version": "0.0.22-beta.691"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Twilio Media Streams now read the signed WebSocket upgrade headers from the Elysia request when socket data contains only transport metadata.",
 					"symbols": [

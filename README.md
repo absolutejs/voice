@@ -34,7 +34,12 @@ const app = new Elysia()
       },
       session: sessionStore,
       monitor: createVoiceMonitorRuntimeBinding(monitorRegistry, {
-        audioFormat: { channels: 1, container: "raw", encoding: "pcm_s16le", sampleRateHz: 24_000 },
+        audioFormat: {
+          channels: 1,
+          container: "raw",
+          encoding: "pcm_s16le",
+          sampleRateHz: 24_000,
+        },
       }),
     }),
   )
@@ -47,6 +52,7 @@ const app = new Elysia()
 ```
 
 Surface additions:
+
 - **`createVoiceMonitorRuntimeBinding(registry, { audioFormat?, defaultSource? })`** — returns a `VoiceMonitorRuntimeBinding` you pass to the voice plugin's new `monitor` option. Internally, each session open calls `registerSession({ handle, sessionId })`, audio fans out via `emitAudio()` on every binary `socket.send`, and the close/superseded/session-switch paths call `deregister(reason)`.
 - **`VoicePluginConfig.monitor?: VoiceMonitorRuntimeBinding`** — new optional field on the main voice plugin config.
 - **`VoiceMonitorMutableRegistry.deregister(sessionId, reason?)`** — explicit deregister path so the runtime binding can tear down stale records on re-register without throwing. The `register()`-returned deregister fn now also accepts an optional reason.
@@ -77,21 +83,20 @@ const deregister = registry.register(record);
 // On call end:
 //   deregister();
 
-const app = new Elysia()
-  .use(
-    createVoiceLiveMonitorRoutes({
-      authenticate: async ({ sessionId, route, request }) =>
-        await verifySupervisorJWT(request),
-      controlHandlers: {
-        say: async ({ message, session }) => {
-          await yourTtsRuntime.sayInSession(session.sessionId, message.text);
-          return { detail: `Said: ${message.text}`, ok: true, type: "say" };
-        },
+const app = new Elysia().use(
+  createVoiceLiveMonitorRoutes({
+    authenticate: async ({ sessionId, route, request }) =>
+      await verifySupervisorJWT(request),
+    controlHandlers: {
+      say: async ({ message, session }) => {
+        await yourTtsRuntime.sayInSession(session.sessionId, message.text);
+        return { detail: `Said: ${message.text}`, ok: true, type: "say" };
       },
-      htmlPath: "/voice/monitor",
-      registry,
-    }),
-  );
+    },
+    htmlPath: "/voice/monitor",
+    registry,
+  }),
+);
 
 const plan = buildVoiceMonitorPlan({
   baseUrl: "wss://api.example.com",
@@ -102,6 +107,7 @@ const plan = buildVoiceMonitorPlan({
 ```
 
 Surface summary:
+
 - **`createVoiceInMemoryMonitorRegistry()`** — `{ register, get, list, emit, emitClose }`. Voice's session runtime (or any caller) wires `register()` on open + the returned deregister on close; `emit()` fans out outbound audio frames; `emitClose()` notifies listeners that the call ended.
 - **`createVoiceLiveMonitorRoutes(options)`** — Elysia plugin that mounts two `.ws()` routes per session: `:sessionId/listen` (read-only outbound audio as binary frames) and `:sessionId/control` (JSON control messages). Default handlers map `transfer`/`hangup`/`escalate`/`voicemail`/`no-answer` onto `VoiceSessionHandle` verbs; `mute`/`say`/`inject` require caller-supplied handlers via `controlHandlers`.
 - **`buildVoiceMonitorPlan(input)`** — Vapi-shaped helper returning `{ listenUrl, controlUrl }` for inclusion in your call-create API response.
@@ -125,14 +131,31 @@ import { soniox } from "@absolutejs/voice-soniox";
 
 const report = await runVoiceMultilingualProof({
   adapters: [
-    { adapter: deepgram({ apiKey, model: "nova-3" }), adapterId: "deepgram-nova3" },
-    { adapter: speechmatics({ apiKey, region: "eu2" }), adapterId: "speechmatics-enhanced" },
-    { adapter: soniox({ apiKey, enableLanguageIdentification: true }), adapterId: "soniox" },
+    {
+      adapter: deepgram({ apiKey, model: "nova-3" }),
+      adapterId: "deepgram-nova3",
+    },
+    {
+      adapter: speechmatics({ apiKey, region: "eu2" }),
+      adapterId: "speechmatics-enhanced",
+    },
+    {
+      adapter: soniox({ apiKey, enableLanguageIdentification: true }),
+      adapterId: "soniox",
+    },
   ],
-  defaultThresholds: { maxAverageWordErrorRate: 0.30, minPassRate: 0.7 },
+  defaultThresholds: { maxAverageWordErrorRate: 0.3, minPassRate: 0.7 },
   perLanguage: [
-    { language: "ca-es", label: "Catalan-Spanish code-switch", maxAverageWordErrorRate: 0.45 },
-    { language: "hi-en", label: "Hindi-English code-switch", maxAverageWordErrorRate: 0.50 },
+    {
+      language: "ca-es",
+      label: "Catalan-Spanish code-switch",
+      maxAverageWordErrorRate: 0.45,
+    },
+    {
+      language: "hi-en",
+      label: "Hindi-English code-switch",
+      maxAverageWordErrorRate: 0.5,
+    },
   ],
 });
 
@@ -141,10 +164,14 @@ const readiness = buildVoiceMultilingualProofReadinessCheck(report, {
 });
 // drop `readiness` into your VoiceProductionReadinessReport.checks array
 
-await Bun.write("docs/multilingual-proof.md", renderVoiceMultilingualProofMarkdown(report));
+await Bun.write(
+  "docs/multilingual-proof.md",
+  renderVoiceMultilingualProofMarkdown(report),
+);
 ```
 
 Highlights:
+
 - Loads fixtures from `VOICE_FIXTURE_DIR` (or any caller-supplied directory list / pre-loaded `VoiceTestFixture[]`), filters by an optional predicate, and runs each adapter through the existing `runSTTAdapterBenchmark` harness — no new STT plumbing required.
 - Buckets fixture results by `fixture.language` and applies per-language thresholds (`maxAverageWordErrorRate`, `minAverageWordAccuracyRate`, `minPassRate`, `minTermRecall`) layered over caller-provided `defaultThresholds`.
 - Returns a structured report (`adapters[].languageReports[]` with metrics + failures, plus per-adapter and global `passes` flags) plus a Markdown renderer for human review and a `VoiceProductionReadinessCheck`-shaped helper for drop-in readiness wiring.
@@ -163,33 +190,46 @@ import {
 
 const config: VapiAssistantConfig = JSON.parse(vapiDump);
 
-const { assistant, tools, routeHints, unsupported } = fromVapiAssistantConfig(config, {
-  assistantId: "support",
-  fetch,
-  knowledgeBase: { collection: ragCollection },
-  modelFactory: ({ provider, model, temperature }) => {
-    if (provider === "openai") {
-      return createOpenAIVoiceAssistantModel({
-        apiKey: process.env.OPENAI_API_KEY!,
-        model: model ?? "gpt-4.1-mini",
-        temperature,
-      });
-    }
-    throw new Error(`Unsupported provider: ${provider}`);
+const { assistant, tools, routeHints, unsupported } = fromVapiAssistantConfig(
+  config,
+  {
+    assistantId: "support",
+    fetch,
+    knowledgeBase: { collection: ragCollection },
+    modelFactory: ({ provider, model, temperature }) => {
+      if (provider === "openai") {
+        return createOpenAIVoiceAssistantModel({
+          apiKey: process.env.OPENAI_API_KEY!,
+          model: model ?? "gpt-4.1-mini",
+          temperature,
+        });
+      }
+      throw new Error(`Unsupported provider: ${provider}`);
+    },
+    variableResolver: (path, { context }) => {
+      if (path === "customer.name") return context.customerName;
+      return undefined;
+    },
+    dtmfSendFactory:
+      () =>
+      ({ args, api }) =>
+        api.transfer({ target: "ivr", metadata: { digits: args.digits } }),
   },
-  variableResolver: (path, { context }) => {
-    if (path === "customer.name") return context.customerName;
-    return undefined;
-  },
-  dtmfSendFactory: () => ({ args, api }) =>
-    api.transfer({ target: "ivr", metadata: { digits: args.digits } }),
-});
+);
 
-console.log("Migrated", tools.length, "tools;", unsupported.length, "fields need manual review:");
-for (const reason of unsupported) console.log(`  - ${reason.field}: ${reason.detail}`);
+console.log(
+  "Migrated",
+  tools.length,
+  "tools;",
+  unsupported.length,
+  "fields need manual review:",
+);
+for (const reason of unsupported)
+  console.log(`  - ${reason.field}: ${reason.detail}`);
 ```
 
 Mappings:
+
 - **`model.provider` + `model.model` + `temperature`** → your `modelFactory` (you control which provider adapter to use; the adapter doesn't bake in API keys).
 - **`messages[].role === "system"` (or `systemPrompt`)** → assistant `system` field; `{{var}}` bare expansions auto-compile to a function-form prompt that resolves built-ins (`{{now}}`, `{{date}}`, `{{time}}`) and your `variableResolver` for everything else. LiquidJS filters are reported in `unsupported`.
 - **`tools[].type`** → named-tool factories from beta.470: `endCall` → `createVoiceEndCallTool`, `transferCall` → `createVoiceTransferCallTool` (numbers/SIP URIs auto-mapped), `voicemail` → `createVoiceVoicemailDetectionTool`, `apiRequest` / `function` (with `server.url`) → `createVoiceApiRequestTool`, `query` (or top-level `knowledgeBaseId`) → `createVoiceRAGTool` if you pass a `knowledgeBase` option. `dtmf` requires a `dtmfSendFactory` so it can reach your telephony adapter. `function` tools without `server.url` are forwarded to your optional `customToolFactory`.
@@ -214,12 +254,21 @@ const tools = [
   createVoiceEndCallTool({ farewell: "Thanks for calling, goodbye." }),
   createVoiceTransferCallTool({
     destinations: [
-      { id: "billing", target: "+15551234567", message: "Connecting you to billing." },
-      { id: "supervisor", target: "sip:supervisor@pbx", metadata: { queue: "vip" } },
+      {
+        id: "billing",
+        target: "+15551234567",
+        message: "Connecting you to billing.",
+      },
+      {
+        id: "supervisor",
+        target: "sip:supervisor@pbx",
+        metadata: { queue: "vip" },
+      },
     ],
   }),
   createVoiceDTMFTool({
-    send: async ({ args, api }) => api.transfer({ target: "ivr", metadata: { digits: args.digits } }),
+    send: async ({ args, api }) =>
+      api.transfer({ target: "ivr", metadata: { digits: args.digits } }),
   }),
   createVoiceVoicemailDetectionTool({ completeAfterMarking: true }),
   createVoiceApiRequestTool({
@@ -228,12 +277,17 @@ const tools = [
     method: "GET",
     url: "https://api.example.com/customers",
     buildQuery: ({ args }) => ({ email: String(args.email) }),
-    parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] },
+    parameters: {
+      type: "object",
+      properties: { email: { type: "string" } },
+      required: ["email"],
+    },
   }),
 ];
 ```
 
 Per-tool highlights:
+
 - **`createVoiceEndCallTool`** — calls `api.complete(result)` with an optional resolved result. JSON-schema `{ reason?: string }`. Custom `farewell` (static or `({args, context, session}) => string`).
 - **`createVoiceTransferCallTool`** — multi-destination router, exposes an `enum` of destination ids to the LLM; calls `api.transfer({ target, metadata, reason, result })` with the matching destination. Pairs with `createVoiceTwilioRedirectHandoffAdapter` for live carrier transfer.
 - **`createVoiceDTMFTool`** — caller provides a `send` hook (typically forwarding to your telephony adapter); validates digits against `allowedDigits` and `maxDigits`. Default allowed set `0123456789*#`.
@@ -248,10 +302,9 @@ Per-tool highlights:
 import { createInMemoryRAGStore, createRAGCollection } from "@absolutejs/rag";
 import { createVoiceAssistant, createVoiceRAGTool } from "@absolutejs/voice";
 
-const collection = createRAGCollection(
-  createInMemoryRAGStore(),
-  { embedding: openaiEmbeddings("text-embedding-3-small") },
-);
+const collection = createRAGCollection(createInMemoryRAGStore(), {
+  embedding: openaiEmbeddings("text-embedding-3-small"),
+});
 
 const knowledgeBase = createVoiceRAGTool(collection, {
   allowedFilterKeys: ["productLine"],
@@ -269,6 +322,7 @@ const assistant = createVoiceAssistant({
 ```
 
 Highlights:
+
 - Default tool name `searchKnowledgeBase` matches the conventional Vapi knowledge-base tool name.
 - Generated JSON-schema parameters expose `query` (required), `topK` (clamped to `maxTopK`), and an optional `filter` object whose keys are gated by `allowedFilterKeys`.
 - `fixedFilter` can be a static record or a `(context) => filter` function (use for tenant scoping, locale, etc.). Fixed values always win over LLM-supplied filters.
@@ -5293,3 +5347,21 @@ const voice = createVoiceController("/voice/support", {
 
 voice.bindHTMX({ element: "#voice-htmx-sync" });
 ```
+
+## Doctor
+
+With Doctor 0.25 or AbsoluteJS beta.542, run `absolute doctor --voice --production` in the consuming app. It checks direct plugin calls, store configuration, adapter credentials, speech and realtime slots and supported raw streaming formats offline. Select a specific package with a flag such as `--voice-deepgram`.
+
+Review a production snapshot using your existing readiness options and trace store.
+
+```ts
+import {
+  buildVoiceProductionReadinessReport,
+  inspectVoiceReadiness,
+} from "@absolutejs/voice";
+
+const gate = await buildVoiceProductionReadinessReport(options);
+await Bun.write("voice.json", JSON.stringify(inspectVoiceReadiness(gate)));
+```
+
+Run `absolute doctor --voice --evidence voice.json` within one minute. Doctor reads the compact projection locally. It retains the original check time and counts successful provider runs by provider and modality over the last minute. Missing routing or media coverage and idle sessions warrant review. Keep the full report private. See the [Voice diagnostics guide](https://github.com/absolutejs/doctor/blob/main/docs/voice-review.md).

@@ -521,6 +521,7 @@ export type VoiceProductionReadinessReport = {
       validationIssues: number;
     };
     providers: {
+      active?: number;
       degraded: number;
       total: number;
     };
@@ -4916,8 +4917,9 @@ export const buildVoiceProductionReadinessReport = async (
     });
   }
 
+  const checkedAt = Date.now();
   return {
-    checkedAt: Date.now(),
+    checkedAt,
     checks,
     links: {
       agentSquadContracts: "/agent-squad-contract",
@@ -5014,6 +5016,12 @@ export const buildVoiceProductionReadinessReport = async (
       providerRecovery,
       providerRoutingContracts: providerRoutingContractSummary,
       providers: {
+        active: providers.filter(
+          ({ lastSuccessAt }) =>
+            lastSuccessAt !== undefined &&
+            lastSuccessAt <= checkedAt &&
+            checkedAt - lastSuccessAt <= 60_000,
+        ).length,
         degraded: degradedProviders,
         total: providers.length,
       },
@@ -5230,4 +5238,62 @@ export const renderVoiceProductionReadinessHTML = (
 });`);
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${escapeHtml(title)}</title><style>body{background:#0c0f14;color:#f6f2e8;font-family:ui-sans-serif,system-ui,sans-serif;margin:0}main{margin:auto;max-width:1060px;padding:32px}.hero,.primitive,.profile{background:linear-gradient(135deg,rgba(20,184,166,.18),rgba(245,158,11,.12));border:1px solid #26313d;border-radius:28px;margin-bottom:18px;padding:28px}.primitive,.profile{background:#111722}.primitive{border-color:#3a3f2d}.eyebrow{color:#fbbf24;font-weight:900;letter-spacing:.12em;text-transform:uppercase}h1{font-size:clamp(2.4rem,6vw,5rem);line-height:.9;margin:.2rem 0 1rem}.status{display:inline-flex;border:1px solid #3f3f46;border-radius:999px;padding:8px 12px}.primitive code{color:#fde68a}.primitive p{color:#c8ccd3;line-height:1.55;margin:.45rem 0 0}.primitive pre{background:#0b0f16;border:1px solid #2c3440;border-radius:18px;color:#fef3c7;margin:16px 0 0;overflow:auto;padding:16px}.status.pass,.check.pass,.profile-surfaces .pass{border-color:rgba(34,197,94,.55)}.status.warn,.check.warn,.profile-surfaces .warn{border-color:rgba(245,158,11,.65)}.status.fail,.check.fail{border-color:rgba(239,68,68,.75)}.checks{display:grid;gap:14px}.check{align-items:center;background:#141922;border:1px solid #26313d;border-radius:22px;display:grid;gap:16px;grid-template-columns:1fr auto auto;padding:18px}.check span,.profile-surfaces span{color:#a8b0b8;font-size:.78rem;font-weight:900;letter-spacing:.08em}.check h2{margin:.2rem 0}.check p,.profile p{color:#b9c0c8;margin:.2rem 0 0}.check .proof-source{color:#f9d77e;font-weight:800}.check .gate-explanation{background:#0b0f16;border:1px solid #2c3440;border-radius:14px;color:#fef3c7;margin-top:10px;padding:10px}.check strong{font-size:1.5rem}.profile-surfaces{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-top:16px}.profile-surfaces article{background:#141922;border:1px solid #26313d;border-radius:16px;padding:14px}.profile-surfaces strong{display:block;margin-top:6px}.actions{display:flex;flex-wrap:wrap;gap:10px}.check a,a{color:#fbbf24}button{background:#fbbf24;border:0;border-radius:999px;color:#111827;cursor:pointer;font-weight:800;padding:9px 12px}button:disabled{cursor:wait;opacity:.65}@media(max-width:760px){main{padding:20px}.check{grid-template-columns:1fr}}</style></head><body><main><section class="hero"><p class="eyebrow">Self-hosted readiness</p><h1>${escapeHtml(title)}</h1><p>One deployable pass/fail report for quality gates, provider failover, session health, handoffs, routing evidence, and optional carrier readiness.</p><p class="status ${escapeHtml(report.status)}">Overall: ${escapeHtml(report.status.toUpperCase())}</p><p>Checked ${escapeHtml(new Date(report.checkedAt).toLocaleString())}</p>${thresholdLink}</section>${profile}<section class="primitive"><p class="eyebrow">Copy into your app</p><h2><code>createVoiceProductionReadinessRoutes(...)</code> builds this deploy gate</h2><p>Mount one package primitive to expose JSON readiness, HTML readiness, and a machine-readable gate route. Feed it the proof stores and contract reports your app already owns.</p><pre><code>${snippet}</code></pre></section><section class="checks">${checks}</section></main><script>document.querySelectorAll("[data-readiness-action]").forEach((button)=>{button.addEventListener("click",async()=>{const url=button.getAttribute("data-action-url");if(!url)return;button.disabled=true;const original=button.textContent;button.textContent="Running...";try{const response=await fetch(url,{method:"POST"});button.textContent=response.ok?"Done. Reloading...":"Failed";if(response.ok)setTimeout(()=>location.reload(),500)}catch{button.textContent="Failed"}finally{setTimeout(()=>{button.disabled=false;button.textContent=original},1500)}})});</script></body></html>`;
+};
+
+// Only project fixed categories and counts. Raw labels, proof links and
+// provider messages can contain customer data. Preserve the gate clock.
+export const inspectVoiceReadiness = (
+  report: VoiceProductionReadinessReport,
+) => {
+  const gate = summarizeVoiceProductionReadinessGate(report);
+  const { providers, sessions, providerRecovery } = report.summary;
+  const category = (issue: VoiceProductionReadinessGateIssue) => {
+    switch (issue.code) {
+      case "voice.readiness.provider_health":
+        return "providers";
+      case "voice.readiness.provider_fallback_recovery":
+        return "fallback";
+      case "voice.readiness.provider_contract_matrix":
+      case "voice.readiness.provider_stack_capabilities":
+      case "voice.readiness.provider_routing_contracts":
+      case "voice.readiness.routing_evidence":
+        return "routing";
+      case "voice.readiness.media_pipeline_quality":
+      case "voice.readiness.browser_media_transport":
+        return "media";
+      case "voice.readiness.live_latency":
+      case "voice.readiness.provider_slo_gates":
+        return "latency";
+      case "voice.readiness.session_health":
+        return "sessions";
+      default:
+        return "other";
+    }
+  };
+  const groups = (issues: VoiceProductionReadinessGateIssue[]) => [
+    ...new Set(issues.map(category)),
+  ];
+  return {
+    package: "@absolutejs/voice",
+    contract: 1,
+    kind: "voice-readiness",
+    observedAt: gate.checkedAt,
+    outcome: gate.status,
+    checks: report.checks.length,
+    failures: groups(gate.failures),
+    warnings: groups(gate.warnings),
+    providers: providers.total,
+    active: providers.active ?? 0,
+    degraded: providers.degraded,
+    sessions: sessions.total,
+    failedSessions: sessions.failed,
+    recovered: providerRecovery.recovered,
+    unresolved: providerRecovery.unresolvedErrors,
+    media: !!(report.summary.mediaPipeline || report.summary.browserMedia),
+    routing: !!(
+      report.summary.providerRoutingContracts?.total ||
+      report.summary.providerContractMatrix ||
+      report.summary.providerStack
+    ),
+  } as const;
 };

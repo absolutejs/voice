@@ -1,3 +1,4 @@
+import { isRoutingTrace } from "./routingTrace";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import {
@@ -141,7 +142,7 @@ export const listVoiceRoutingEvents = (
   const routingEvents: VoiceRoutingEvent[] = [];
 
   for (const event of events) {
-    if (event.type !== "session.error") {
+    if (!isRoutingTrace(event)) {
       continue;
     }
 

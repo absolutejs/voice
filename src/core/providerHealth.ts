@@ -1,3 +1,4 @@
+import { isRoutingTrace } from "./routingTrace";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import type { StoredVoiceTraceEvent, VoiceTraceEventStore } from "./trace";
@@ -116,16 +117,20 @@ export const summarizeVoiceProviderHealth = async <
     getEntry(provider);
   }
 
-  const hasProviderRouterEvents = events.some(
-    (event) =>
-      event.type === "session.error" &&
-      isAllowedProvider(event.payload.provider) &&
-      isProviderStatus(event.payload.providerStatus),
+  const routedProviders = new Set(
+    events
+      .filter(
+        (event) =>
+          isRoutingTrace(event) &&
+          isAllowedProvider(event.payload.provider) &&
+          isProviderStatus(event.payload.providerStatus),
+      )
+      .map((event) => event.payload.provider),
   );
 
   for (const event of events) {
     if (event.type === "assistant.run") {
-      if (hasProviderRouterEvents) {
+      if (routedProviders.has(event.payload.variantId)) {
         continue;
       }
       const provider = event.payload.variantId;
@@ -134,6 +139,7 @@ export const summarizeVoiceProviderHealth = async <
       }
       const entry = getEntry(provider);
       entry.runCount += 1;
+      entry.lastSuccessAt = event.at;
       const elapsedMs = getNumber(event.payload.elapsedMs);
       if (elapsedMs !== undefined) {
         entry.elapsedCount += 1;
@@ -142,7 +148,7 @@ export const summarizeVoiceProviderHealth = async <
       continue;
     }
 
-    if (event.type !== "session.error") {
+    if (!isRoutingTrace(event)) {
       continue;
     }
 
@@ -374,7 +380,12 @@ export const summarizeVoiceProviderHealthByModality = async (
   }: VoiceProviderHealthByModalityOptions,
 ): Promise<VoiceProviderHealthSummary[]> => {
   const groups = await Promise.all([
-    summarizeVoiceProviderHealth({ events, providers: llmProviders ?? [] }),
+    summarizeVoiceProviderHealth({
+      events: events.filter(
+        (event) => event.payload.kind !== "stt" && event.payload.kind !== "tts",
+      ),
+      providers: llmProviders ?? [],
+    }),
     summarizeVoiceProviderHealth({
       events: events.filter((event) => event.payload.kind === "stt"),
       providers: sttProviders ?? [],

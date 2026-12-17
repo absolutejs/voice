@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.0.22-beta.690",
+  "version": "0.0.22-beta.691",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -174,6 +174,52 @@
     "vue": "3.5.40"
   },
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorWiring": {
+      "contract": 1,
+      "evidence": "voice-readiness",
+      "checkEnvironment": true,
+      "calls": {
+        ".": [
+          "voice"
+        ]
+      },
+      "standaloneSlots": [
+        "stt",
+        "tts",
+        "realtime"
+      ],
+      "self": [
+        {
+          "path": ".",
+          "name": "createVoiceMemoryStore",
+          "ephemeral": true
+        },
+        {
+          "path": ".",
+          "name": "createVoiceSQLiteSessionStore",
+          "strings": [
+            "path"
+          ]
+        },
+        {
+          "path": ".",
+          "name": "createVoiceFileSessionStore",
+          "strings": [
+            "directory"
+          ]
+        },
+        {
+          "path": ".",
+          "name": "createVoicePostgresSessionStore",
+          "strings": [
+            "connectionString"
+          ],
+          "alternativeClients": {
+            "connectionString": "sql"
+          }
+        }
+      ]
+    }
   }
 }

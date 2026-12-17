@@ -1,3 +1,4 @@
+import { isRoutingTrace } from "./routingTrace";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import {
@@ -165,18 +166,56 @@ const resolveSessionHref = (
 };
 
 const isProviderErrorEvent = (event: StoredVoiceTraceEvent) =>
-  event.type === "session.error" &&
+  isRoutingTrace(event) &&
   (event.payload.providerStatus === "error" ||
-    typeof event.payload.error === "string");
-
+    (event.payload.providerStatus === undefined &&
+      typeof event.payload.error === "string"));
 const isRecoveredProviderFallbackEvent = (event: StoredVoiceTraceEvent) =>
-  event.type === "session.error" &&
+  isRoutingTrace(event) &&
   (event.payload.providerStatus === "fallback" ||
     event.payload.status === "fallback") &&
-  event.payload.recovered === true;
-
+  (event.payload.recovered === true ||
+    (event.type === "provider.decision" && event.payload.recovered !== false));
 const turnRecoveryKey = (event: StoredVoiceTraceEvent) =>
-  event.turnId ?? `session:${event.sessionId}`;
+  JSON.stringify([event.sessionId, event.turnId ?? null]);
+
+// A fallback can resolve earlier failures of the same route only. A later
+// error, a different operation or another call with the same turn ID survives.
+const unresolvedFailures = (sorted: StoredVoiceTraceEvent[]) => {
+  const failures = new Set<StoredVoiceTraceEvent>();
+  const pending = new Map<string, StoredVoiceTraceEvent[]>();
+  for (const event of sorted) {
+    const { kind, operation, selectedProvider, provider } = event.payload;
+    const selected = selectedProvider ?? provider;
+    const key = JSON.stringify([
+      turnRecoveryKey(event),
+      kind ?? "llm",
+      operation ?? null,
+      selected,
+    ]);
+    if (isRecoveredProviderFallbackEvent(event)) {
+      if (typeof selected !== "string" || typeof provider !== "string")
+        continue;
+      const chain = pending.get(key);
+      if (!chain) continue;
+      const expected = chain.at(-1)?.payload.fallbackProvider;
+      if (expected !== undefined && expected !== provider) continue;
+      for (const failure of chain) failures.delete(failure);
+      pending.delete(key);
+    } else if (isProviderErrorEvent(event)) {
+      failures.add(event);
+      if (typeof provider !== "string" || event.payload.recoverable === false) {
+        pending.delete(key);
+        continue;
+      }
+      const chain = pending.get(key);
+      if (chain && chain.at(-1)?.payload.fallbackProvider === provider)
+        chain.push(event);
+      else pending.set(key, [event]);
+    } else if (event.payload.providerStatus === "success") pending.delete(key);
+  }
+  return failures;
+};
 
 export const summarizeVoiceProviderFallbackRecovery = (
   events: StoredVoiceTraceEvent[],
@@ -189,10 +228,7 @@ export const summarizeVoiceProviderFallbackRecovery = (
   const recoveredSessions = new Set(
     recoveredEvents.map((event) => event.sessionId),
   );
-  const unresolvedErrorEvents = sorted.filter(
-    (event) =>
-      isProviderErrorEvent(event) && !recoveredKeys.has(turnRecoveryKey(event)),
-  );
+  const unresolvedErrorEvents = [...unresolvedFailures(sorted)];
   const unresolvedSessions = new Set(
     unresolvedErrorEvents.map((event) => event.sessionId),
   );
@@ -457,21 +493,13 @@ export const summarizeVoiceSessions = async (
     const providers = new Set<string>();
     let latestOutcome: string | undefined;
     let errorCount = 0;
-    const recoveredTurns = new Set(
-      sorted
-        .filter(isRecoveredProviderFallbackEvent)
-        .map((event) => turnRecoveryKey(event)),
-    );
-
+    const unresolved = unresolvedFailures(sorted);
     for (const event of sorted) {
       const provider = getString(event.payload.provider);
       if (provider) {
         providers.add(provider);
       }
-      if (
-        isProviderErrorEvent(event) &&
-        !recoveredTurns.has(turnRecoveryKey(event))
-      ) {
+      if (unresolved.has(event)) {
         errorCount += 1;
         increment(providerErrors, provider ?? "unknown");
       }
