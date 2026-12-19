@@ -550,12 +550,9 @@ export const createVoiceSession = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  sessionOptions: CreateVoiceSessionOptions<TContext, TSession, TResult>,
+  options: CreateVoiceSessionOptions<TContext, TSession, TResult>,
 ): VoiceSessionHandle<TContext, TSession, TResult> => {
-  const options: CreateVoiceSessionOptions<TContext, TSession, TResult> = {
-    ...sessionOptions,
-    store: watchVoiceSessionStore(sessionOptions.store),
-  };
+  const store = watchVoiceSessionStore(options.store);
   const logger = resolveLogger(options.logger);
   const reconnect = {
     maxAttempts:
@@ -1108,7 +1105,7 @@ export const createVoiceSession = <
     const expiresAt = pausedAt + pauseMaxMs;
     snapshot.pause = { expiresAt, pausedAt };
     snapshot.lastActivityAt = pausedAt;
-    await options.store.set(options.id, snapshot);
+    await store.set(options.id, snapshot);
     schedulePauseTimeout(pauseMaxMs);
     await appendTrace({
       payload: {
@@ -1133,7 +1130,7 @@ export const createVoiceSession = <
     const snapshot = await readSession();
     snapshot.pause = undefined;
     snapshot.lastActivityAt = Date.now();
-    await options.store.set(options.id, snapshot);
+    await store.set(options.id, snapshot);
     await appendTrace({
       payload: {
         action: "call.resumed",
@@ -1428,12 +1425,12 @@ export const createVoiceSession = <
     });
   };
 
-  const readSession = async () => options.store.getOrCreate(options.id);
+  const readSession = async () => store.getOrCreate(options.id);
 
   const writeSession = async (mutate: (session: TSession) => void) => {
-    const session = await options.store.getOrCreate(options.id);
+    const session = await store.getOrCreate(options.id);
     mutate(session);
-    await options.store.set(options.id, session);
+    await store.set(options.id, session);
 
     return session;
   };
@@ -4359,7 +4356,7 @@ export const createVoiceSession = <
   }) => {
     socket = nextSocket;
 
-    const existingSession = await options.store.get(options.id);
+    const existingSession = await store.get(options.id);
     let session =
       existingSession ??
       createVoiceSessionRecord<TSession>(options.id, options.scenarioId);
@@ -4443,7 +4440,7 @@ export const createVoiceSession = <
     }
 
     if (session.status === "completed" || session.status === "failed") {
-      await options.store.set(options.id, session);
+      await store.set(options.id, session);
       await send({
         pauseExpiresAt: session.pause?.expiresAt,
         paused: Boolean(session.pause),
@@ -4470,7 +4467,7 @@ export const createVoiceSession = <
     // resumable initializing snapshot, but do not emit an active session or
     // lifecycle start until every provider listener is installed successfully.
     session.status = "reconnecting";
-    await options.store.set(options.id, session);
+    await store.set(options.id, session);
     await ensureAdapter();
     session.status = "active";
     if (shouldFireOnSession) {
@@ -4478,7 +4475,7 @@ export const createVoiceSession = <
         type: "start",
       });
     }
-    await options.store.set(options.id, session);
+    await store.set(options.id, session);
     if (shouldFireOnSession) {
       await appendTrace({
         payload: {
@@ -4556,7 +4553,7 @@ export const createVoiceSession = <
       session.greetingDeliveredAt === undefined
     ) {
       session.greetingDeliveredAt = Date.now();
-      await options.store.set(options.id, session);
+      await store.set(options.id, session);
       await speakResolvedLine(options.greeting, session);
     } else if (
       !callerPaused &&
