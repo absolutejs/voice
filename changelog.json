@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Health checks no longer read scattered failures on a busy app as failures in a row: the first success after a failure is always counted.",
+					"symbols": [
+						"createVoiceHealthChecks"
+					]
+				}
+			],
+			"date": "2026-12-19",
+			"version": "0.0.22-beta.693"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Health checks for @absolutejs/health at @absolutejs/voice/health: voice input, spoken replies, assistant replies, calls, session setup, the session store, carrier signatures, deliveries and the call quota, each described for a status page and recorded as it happens with nothing to wire. Quiet is never broken: a check fails only on failures in a row.",
 					"symbols": [

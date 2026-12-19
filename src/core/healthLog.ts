@@ -91,7 +91,10 @@ export const recordVoiceFailure = (
   error?: unknown,
   detail?: Record<string, string>,
   when = Date.now(),
-) =>
+) => {
+  // The first success after a failure must be kept however soon it comes, or
+  // scattered failures on a busy app would read as failures in a row.
+  log.lastSuccess.delete(series);
   append(series, {
     at: when,
     kind,
@@ -99,6 +102,7 @@ export const recordVoiceFailure = (
     ...(error !== undefined && { error: describeVoiceError(error) }),
     ...(detail && { detail }),
   });
+};
 export const recordVoiceNotice = (
   series: VoiceHealthSeries,
   kind: string,
