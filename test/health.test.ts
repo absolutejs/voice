@@ -63,6 +63,22 @@ describe("createVoiceHealthChecks", () => {
     expect(results.every((result) => result.status === "pass")).toBe(true);
   });
 
+  test("scattered failures among quick successes are not in a row", async () => {
+    const run = checksAt();
+    for (let index = 0; index < 3; index += 1) {
+      const when = clock - 1_000 + index * 10;
+      recordVoiceSuccess("speech_input", undefined, when);
+      recordVoiceFailure(
+        "speech_input",
+        "error",
+        new Error("socket reset"),
+        undefined,
+        when + 5,
+      );
+    }
+    expect((await run("voice_speech_input")).status).toBe("warn");
+  });
+
   test("speech input: a failure among successes warns, three in a row fail with the provider's words", async () => {
     const run = checksAt();
     recordVoiceSuccess("speech_input", undefined, clock - 3_000);
