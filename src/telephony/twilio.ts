@@ -1,4 +1,5 @@
 import { resolveSocketHeaders } from "../core/plugin";
+import { recordVoiceFailure, recordVoiceSuccess } from "../core/healthLog";
 import { escapeHtml } from "../internal/html";
 import { Buffer } from "node:buffer";
 import { Elysia } from "elysia";
@@ -1664,8 +1665,13 @@ export const createTwilioVoiceRoutes = <
         options.security,
       );
       if (!verification.ok) {
+        recordVoiceFailure("telephony", "rejected", "invalid signature", {
+          carrier: "Twilio",
+        });
+
         return new Response("Invalid Twilio signature.", { status: 403 });
       }
+      recordVoiceSuccess("telephony", { carrier: "Twilio" });
     } catch (error) {
       if (error instanceof Response) return error;
       throw error;
@@ -1723,9 +1729,14 @@ export const createTwilioVoiceRoutes = <
             url: streamVerificationUrl,
           });
           if (!verification.ok) {
+            recordVoiceFailure("telephony", "rejected", "invalid signature", {
+              carrier: "Twilio",
+            });
             ws.close(4403, "invalid Twilio signature");
+
             return;
           }
+          recordVoiceSuccess("telephony", { carrier: "Twilio" });
           admittedSockets.add(key);
         }
 

@@ -1,3 +1,4 @@
+import { recordVoiceNotice } from "./healthLog";
 export type VoiceCallQuotaTier = {
   burstAllowance?: number;
   customerId: string;
@@ -88,7 +89,7 @@ export const createInMemoryVoiceCallQuota = (
     return { bucket, key };
   };
 
-  return {
+  const quota: VoiceCallQuota = {
     describe: (customerId) => {
       const tier = tiers.get(customerId);
       if (!tier) return undefined;
@@ -166,6 +167,23 @@ export const createInMemoryVoiceCallQuota = (
           reservedAt: Date.now(),
         },
       };
+    },
+  };
+
+  return {
+    ...quota,
+    reserve: (input) => {
+      const result = quota.reserve(input);
+      const decided = (outcome: VoiceCallQuotaResult) => {
+        if (!outcome.ok)
+          recordVoiceNotice("quota", "rejected", {
+            reason: outcome.rejection.reason,
+          });
+
+        return outcome;
+      };
+
+      return result instanceof Promise ? result.then(decided) : decided(result);
     },
   };
 };

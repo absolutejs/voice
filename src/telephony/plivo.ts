@@ -1,4 +1,5 @@
 import { escapeHtml } from "../internal/html";
+import { recordVoiceFailure, recordVoiceSuccess } from "../core/healthLog";
 import { Buffer } from "node:buffer";
 import { Database } from "bun:sqlite";
 import type { RedisClient } from "bun";
@@ -854,8 +855,13 @@ export const createVoicePlivoWebhookVerifier =
           : (verificationUrl ?? input.request.url),
     });
     if (!verification.ok) {
+      recordVoiceFailure("telephony", "rejected", "invalid signature", {
+        carrier: "Plivo",
+      });
+
       return verification;
     }
+    recordVoiceSuccess("telephony", { carrier: "Plivo" });
 
     const { nonceStore } = options;
     if (!nonceStore) {
