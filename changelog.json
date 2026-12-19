@@ -5,6 +5,20 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Health checks for @absolutejs/health at @absolutejs/voice/health: voice input, spoken replies, assistant replies, calls, session setup, the session store, carrier signatures, deliveries and the call quota, each described for a status page and recorded as it happens with nothing to wire. Quiet is never broken: a check fails only on failures in a row.",
+					"symbols": [
+						"createVoiceHealthChecks",
+						"clearVoiceHealthLog"
+					]
+				}
+			],
+			"date": "2026-12-19",
+			"version": "0.0.22-beta.692"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "Count active providers and scope model, recognition and synthesis health to their own router events.",
 					"symbols": [

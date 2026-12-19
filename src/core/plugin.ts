@@ -1,4 +1,9 @@
 import { resolveAudioConditioningConfig } from "./audioConditioning";
+import {
+  recordVoiceFailure,
+  recordVoiceNotice,
+  recordVoiceSuccess,
+} from "./healthLog";
 import { Elysia } from "elysia";
 import { websocket } from "elysia/websocket";
 import { resolve } from "node:path";
@@ -802,6 +807,7 @@ export const voice = <
           sessionId,
         });
       } catch (error) {
+        recordVoiceFailure("session_setup", "authorize-failed", error);
         runtime.logger.warn?.(
           `[voice] connection authorization failed for session "${sessionId}": ${
             error instanceof Error ? error.message : String(error)
@@ -810,6 +816,7 @@ export const voice = <
       }
       if (closedSockets.has(identity) || !socketIsOpen(ws)) return false;
       if (!authorized) {
+        recordVoiceNotice("session_setup", "refused");
         ws.close(4401, "unauthorized");
 
         return false;
@@ -1085,6 +1092,7 @@ export const voice = <
     try {
       session = await createManagedSession(ws, sessionId, scenarioId);
     } catch (error) {
+      recordVoiceFailure("session_setup", "init-failed", error);
       runtime.logger.warn?.(
         `[voice] session initialization failed for "${sessionId}": ${
           error instanceof Error ? error.message : String(error)
@@ -1105,6 +1113,7 @@ export const voice = <
     try {
       await session.connect(buildSocketAdapter(ws, sessionId));
     } catch (error) {
+      recordVoiceFailure("session_setup", "init-failed", error);
       runtime.logger.warn?.(
         `[voice] session initialization failed for "${sessionId}": ${
           error instanceof Error ? error.message : String(error)
@@ -1123,6 +1132,7 @@ export const voice = <
       ws.close(4500, "voice session initialization failed");
       throw error;
     }
+    recordVoiceSuccess("session_setup");
     const typedSession = session as VoiceSessionHandle<
       unknown,
       VoiceSessionRecord,

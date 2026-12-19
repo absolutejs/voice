@@ -1,4 +1,5 @@
 import type { S3Client, S3Options } from "bun";
+import { recordVoiceFailure, recordVoiceSuccess } from "./healthLog";
 import type {
   StoredVoiceAuditEvent,
   VoiceAuditEventStore,
@@ -669,10 +670,14 @@ export const createVoiceAuditSinkDeliveryWorker = <
 
           if (updatedDelivery.deliveryStatus === "delivered") {
             result.delivered += 1;
+            recordVoiceSuccess("deliveries");
           } else if (updatedDelivery.deliveryStatus === "skipped") {
             result.skipped += 1;
           } else if (updatedDelivery.deliveryStatus === "failed") {
             result.failed += 1;
+            recordVoiceFailure("deliveries", "failed", undefined, {
+              sink: "audit",
+            });
             if (
               shouldDeadLetterAuditDelivery(
                 updatedDelivery,

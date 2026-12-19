@@ -1,4 +1,10 @@
 import { Buffer } from "node:buffer";
+import {
+  recordVoiceFailure,
+  recordVoiceSuccess,
+  type VoiceHealthSeries,
+  watchVoiceSessionStore,
+} from "./healthLog";
 import { conditionAudioChunk } from "./audioConditioning";
 import { normalizeSpokenNumbers } from "./numberNormalizer";
 import { logVoiceTiming } from "./debugTiming";
@@ -544,8 +550,12 @@ export const createVoiceSession = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: CreateVoiceSessionOptions<TContext, TSession, TResult>,
+  sessionOptions: CreateVoiceSessionOptions<TContext, TSession, TResult>,
 ): VoiceSessionHandle<TContext, TSession, TResult> => {
+  const options: CreateVoiceSessionOptions<TContext, TSession, TResult> = {
+    ...sessionOptions,
+    store: watchVoiceSessionStore(sessionOptions.store),
+  };
   const logger = resolveLogger(options.logger);
   const reconnect = {
     maxAttempts:
@@ -1890,6 +1900,7 @@ export const createVoiceSession = <
       return;
     }
     const resolvedError = toError(error);
+    recordVoiceFailure("calls", code ?? "failed", resolvedError);
     await appendTrace({
       payload: {
         ...(code === undefined ? {} : { code }),
@@ -2052,6 +2063,9 @@ export const createVoiceSession = <
       }
     });
 
+    if (didComplete && disposition !== "failed") {
+      recordVoiceSuccess("calls");
+    }
     if (!didComplete) {
       return;
     }
@@ -2307,7 +2321,16 @@ export const createVoiceSession = <
     });
   };
 
-  const handleError = async (event: VoiceErrorEvent) => {
+  const handleError = async (
+    event: VoiceErrorEvent,
+    series: VoiceHealthSeries = "speech_input",
+  ) => {
+    recordVoiceFailure(
+      series,
+      event.recoverable ? "error" : "terminal-error",
+      event.error,
+      event.code === undefined ? undefined : { code: event.code },
+    );
     // An unrecoverable adapter error is terminal. Let failInternal own its one
     // session.error trace, client error message, and route onError callback.
     // Emitting here first used to report the same provider failure twice before
@@ -2367,6 +2390,12 @@ export const createVoiceSession = <
 
         return;
       }
+      recordVoiceFailure(
+        "speech_input",
+        "flapping",
+        event.reason ?? "speech recognition stream kept closing",
+        { reconnects: String(sttReconnectCount) },
+      );
     }
 
     if (event.recoverable === false) {
@@ -2748,6 +2777,7 @@ export const createVoiceSession = <
 
   const handlePartial = async (transcript: Transcript) => {
     sttDeafConfirmedAt = 0;
+    recordVoiceSuccess("speech_input");
     // A partial with real text means STT is alive and the caller is getting
     // through — reset the wedged-call deadline (raw audio energy does not, so a
     // deaf stream that produces no transcripts still trips it).
@@ -2888,6 +2918,7 @@ export const createVoiceSession = <
   };
 
   const handleFinal = async (transcript: Transcript) => {
+    recordVoiceSuccess("speech_input");
     // A real final transcript means STT is healthy again — clear the reconnect
     // flap budget so an earlier benign drop never counts against a later one.
     sttReconnectCount = 0;
@@ -3044,22 +3075,29 @@ export const createVoiceSession = <
       );
     }
 
-    const openedSession = await (options.realtime
-      ? options.realtime.open({
-          format: options.realtimeInputFormat ?? DEFAULT_REALTIME_FORMAT,
-          languageStrategy: options.languageStrategy,
-          lexicon,
-          modalities: options.modalities,
-          phraseHints,
-          sessionId: options.id,
-        })
-      : inputAdapter.open({
-          format: DEFAULT_FORMAT,
-          languageStrategy: options.languageStrategy,
-          lexicon,
-          phraseHints,
-          sessionId: options.id,
-        }));
+    const openedSession = await Promise.resolve(
+      options.realtime
+        ? options.realtime.open({
+            format: options.realtimeInputFormat ?? DEFAULT_REALTIME_FORMAT,
+            languageStrategy: options.languageStrategy,
+            lexicon,
+            modalities: options.modalities,
+            phraseHints,
+            sessionId: options.id,
+          })
+        : inputAdapter.open({
+            format: DEFAULT_FORMAT,
+            languageStrategy: options.languageStrategy,
+            lexicon,
+            phraseHints,
+            sessionId: options.id,
+          }),
+    ).catch((error: unknown) => {
+      recordVoiceFailure("speech_input", "open-failed", error, {
+        adapter: options.realtime ? "realtime" : "stt",
+      });
+      throw error;
+    });
     const generation = ++adapterGenerationCounter;
     sttSession = openedSession;
     activeAdapterGeneration = generation;
@@ -3141,14 +3179,20 @@ export const createVoiceSession = <
     }
 
     ttsSessionPromise = (async () => {
-      const openedSession = await ttsAdapter.open({
-        lexicon,
-        prosody: options.prosody,
-        sessionId: options.id,
+      const openedSession = await Promise.resolve(
+        ttsAdapter.open({
+          lexicon,
+          prosody: options.prosody,
+          sessionId: options.id,
+        }),
+      ).catch((error: unknown) => {
+        recordVoiceFailure("speech_output", "open-failed", error);
+        throw error;
       });
       ttsSession = openedSession;
 
       openedSession.on("audio", ({ chunk, format, receivedAt }) => {
+        recordVoiceSuccess("speech_output");
         runAudioSerial(async () => {
           if (ttsSession !== openedSession) {
             return;
@@ -3169,7 +3213,7 @@ export const createVoiceSession = <
           // TTS errors have the same terminal/recoverable contract as STT.
           // Sending only the browser error left the server active, so a later
           // disconnect mislabeled a provider failure as an abandoned call.
-          await handleError(event);
+          await handleError(event, "speech_output");
         });
       });
       openedSession.on("close", () => {
@@ -3273,6 +3317,7 @@ export const createVoiceSession = <
     const ensure = () => {
       if (!ttsSessionRequest) {
         ttsSessionRequest = ensureTTSSession().catch((error) => {
+          recordVoiceFailure("speech_output", "send-failed", error);
           logger.warn("voice assistant audio send failed", {
             error: toError(error).message,
             sessionId: options.id,
@@ -3659,8 +3704,10 @@ export const createVoiceSession = <
       } else {
         committedOutput = await onTurnPromise;
       }
+      recordVoiceSuccess("replies");
     } catch (error) {
       const message = toError(error).message;
+      recordVoiceFailure("replies", "turn-failed", error);
       logger.warn("voice route.onTurn failed", {
         elapsedMs: Date.now() - onTurnStartedAt,
         error: message,
@@ -4723,6 +4770,11 @@ export const createVoiceSession = <
           // talking into silence. This cannot overlap a normal assistant turn:
           // assistantTurnInProgress resets the window above.
           maybeSpeakSttRecovery(nowMs, latest);
+          recordVoiceFailure(
+            "speech_input",
+            "deaf",
+            `no transcript for ${STT_HEALTH_STALE_MS}ms of continuous speech`,
+          );
           if (sttReconnectCount <= MAX_STT_RECONNECTS_IN_FLAP_WINDOW) {
             await appendTrace({
               payload: {

@@ -1,4 +1,5 @@
 import { escapeHtml } from "../internal/html";
+import { recordVoiceFailure, recordVoiceSuccess } from "../core/healthLog";
 import { Buffer } from "node:buffer";
 import { Database } from "bun:sqlite";
 import type { RedisClient } from "bun";
@@ -779,8 +780,13 @@ export const createVoiceTelnyxWebhookVerifier =
       toleranceSeconds: options.toleranceSeconds,
     });
     if (!verification.ok) {
+      recordVoiceFailure("telephony", "rejected", "invalid signature", {
+        carrier: "Telnyx",
+      });
+
       return verification;
     }
+    recordVoiceSuccess("telephony", { carrier: "Telnyx" });
 
     const { eventStore } = options;
     if (!eventStore) {

@@ -1,4 +1,5 @@
 import type { RedisClient } from "bun";
+import { recordVoiceFailure, recordVoiceSuccess } from "./healthLog";
 import { deliverVoiceHandoffDelivery } from "./handoff";
 import { deliverVoiceIntegrationEvent } from "./ops";
 import { deliverVoiceIntegrationEventToSinks } from "./opsSinks";
@@ -671,10 +672,14 @@ export const createVoiceHandoffDeliveryWorker = <
 
           if (updatedDelivery.deliveryStatus === "delivered") {
             result.delivered += 1;
+            recordVoiceSuccess("deliveries");
           } else if (updatedDelivery.deliveryStatus === "skipped") {
             result.skipped += 1;
           } else if (updatedDelivery.deliveryStatus === "failed") {
             result.failed += 1;
+            recordVoiceFailure("deliveries", "failed", undefined, {
+              sink: "queue",
+            });
             if (
               shouldDeadLetterHandoffDelivery(
                 updatedDelivery,
@@ -822,10 +827,14 @@ export const createVoiceIntegrationSinkWorker = <
 
           if (sinkOutcome === "delivered") {
             result.delivered += 1;
+            recordVoiceSuccess("deliveries");
           } else if (sinkOutcome === "skipped") {
             result.skipped += 1;
           } else if (sinkOutcome === "failed") {
             result.failed += 1;
+            recordVoiceFailure("deliveries", "failed", undefined, {
+              sink: "queue",
+            });
             if (
               shouldDeadLetterSinkEvent(
                 updatedEvent,
@@ -973,6 +982,9 @@ export const createVoiceOpsTaskProcessorWorker = <
         await options.tasks.set(requeuedTask.id, requeuedTask);
         await options.worker.release(task.id);
         result.failed += 1;
+        recordVoiceFailure("deliveries", "failed", undefined, {
+          sink: "queue",
+        });
       }
     }
   },
@@ -1358,10 +1370,14 @@ export const createVoiceTraceSinkDeliveryWorker = <
 
           if (updatedDelivery.deliveryStatus === "delivered") {
             result.delivered += 1;
+            recordVoiceSuccess("deliveries");
           } else if (updatedDelivery.deliveryStatus === "skipped") {
             result.skipped += 1;
           } else if (updatedDelivery.deliveryStatus === "failed") {
             result.failed += 1;
+            recordVoiceFailure("deliveries", "failed", undefined, {
+              sink: "queue",
+            });
             if (
               shouldDeadLetterTraceDelivery(
                 updatedDelivery,
@@ -1486,8 +1502,12 @@ export const createVoiceWebhookDeliveryWorker = <
 
           if (updatedEvent.deliveryStatus === "delivered") {
             result.delivered += 1;
+            recordVoiceSuccess("deliveries");
           } else if (updatedEvent.deliveryStatus === "failed") {
             result.failed += 1;
+            recordVoiceFailure("deliveries", "failed", undefined, {
+              sink: "queue",
+            });
             if (shouldDeadLetterEvent(updatedEvent, options.maxFailures)) {
               await options.deadLetters?.set(updatedEvent.id, updatedEvent);
               await options.onDeadLetter?.(updatedEvent);

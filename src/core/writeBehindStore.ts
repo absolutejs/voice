@@ -3,6 +3,7 @@ import type {
   VoiceSessionRecord,
   VoiceSessionStore,
 } from "./types";
+import { recordVoiceFailure, recordVoiceSuccess } from "./healthLog";
 import { createVoiceMemoryStore } from "./memoryStore";
 
 const DEFAULT_FLUSH_DEBOUNCE_MS = 750;
@@ -87,7 +88,9 @@ export const createVoiceWriteBehindStore = <
       try {
         await persistent.set(id, value);
         persistedTurnCount.set(id, value.turns.length);
+        recordVoiceSuccess("session_store");
       } catch (error) {
+        recordVoiceFailure("session_store", "flush-failed", error);
         // Keep the newest snapshot queued (a fresh write during the await wins)
         // and retry on the next cycle rather than losing the session.
         if (!pending.has(id)) {

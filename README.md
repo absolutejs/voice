@@ -2897,6 +2897,45 @@ For HTML or HTMX pages:
 
 Live-ops is intentionally a primitive layer: the package records controls, audit evidence, and trace evidence, while your app decides which operators are allowed to run actions and how those controls appear in the product UI.
 
+## Health Checks
+
+`@absolutejs/voice/health` gives `@absolutejs/health` the voice package's own
+checks, each described so a status page can import it from `/readyz/describe`.
+Nothing to wire: every session, carrier webhook, session-store call, delivery
+and quota decision is recorded as it happens, per process.
+
+```ts
+import { createHealthChecker, healthPlugin } from "@absolutejs/health";
+import { createVoiceHealthChecks } from "@absolutejs/voice/health";
+
+const checker = createHealthChecker({
+  checks: createVoiceHealthChecks({ group: "Voice" }),
+});
+
+app.use(healthPlugin({ checker }));
+```
+
+Quiet is never broken: a process with no calls passes. A check warns on
+failures that successes still outnumber and fails on `failAfter` (default 3)
+failures in a row within `windowMs` (default 5 min). For `graceMs` (default
+2 min) after start a failing check passes with `observed.wouldBe`.
+
+| Check | Audience | Impact | Fails when |
+| --- | --- | --- | --- |
+| `voice_speech_input` "Voice input" | public | partial outage | speech recognition keeps failing: open refused, stream errors, a deaf stream (speech but no transcript), a stream that keeps closing |
+| `voice_speech_output` "Spoken replies" | public | partial outage | speech output fails to open or to send audio |
+| `voice_replies` "Voice assistant replies" | public | partial outage | the app's `onTurn` (or its model) keeps throwing |
+| `voice_calls` "Voice calls" | public | major outage | calls end failed instead of completing |
+| `voice_session_setup` | team | partial outage | allowed connections can't start a session, or the authorizer throws; refused sign-ins are counted, never failed |
+| `voice_session_store` | team | major outage | the session store (any backing, including write-behind flushes) keeps refusing reads or writes |
+| `voice_telephony` | team | partial outage | every recent Twilio, Telnyx or Plivo request fails its signature: the signing secret or public URL is wrong. Stray bad signatures among good ones only warn; replays are not counted |
+| `voice_deliveries` | team | degraded | audit, trace, handoff and ops-task deliveries keep failing |
+| `voice_quota` | team | degraded | never fails; warns when the call quota turns calls away |
+
+Options: `exclude` drops checks for parts an app doesn't use (for example
+`["voice_telephony"]` in a browser-only app), and `describe` changes any
+check's title, impact, audience, group or summary.
+
 ## Voice Assistants
 
 Use `createVoiceAssistant(...)` when you want one product-level surface for a voice agent instead of wiring tools, guardrails, experiments, traces, and ops recipes separately. It returns a standard `onTurn` handler, plus an `ops` object you can pass to `voice(...)`.
