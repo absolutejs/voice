@@ -13,7 +13,7 @@
         "@absolutejs/absolute": "0.20.0-beta.492",
         "@absolutejs/ai": "0.9.4",
         "@absolutejs/changelog": "^0.10.0",
-        "@absolutejs/health": "0.6.0",
+        "@absolutejs/health": "0.7.0",
         "@angular/core": "22.0.8",
         "@electric-sql/pglite": "^0.4.5",
         "@eslint/js": "^10.0.1",
@@ -37,7 +37,7 @@
       },
       "peerDependencies": {
         "@absolutejs/ai": ">=0.0.5",
-        "@absolutejs/health": ">=0.6.0 <0.7.0",
+        "@absolutejs/health": ">=0.6.0 <0.8.0",
         "@angular/core": ">=21 <23",
         "drizzle-orm": ">=1.0.0-rc.6 <2",
         "elysia": "^2.0.0-rc.0",
@@ -91,7 +91,7 @@
 
     "@absolutejs/handoff": ["@absolutejs/handoff@0.1.2", "", { "dependencies": { "@absolutejs/manifest": "^0.10.0", "typebox": "^1.4.8" } }, "sha512-Gp6/JAqKQbKESDm/3QLDh9t7QPbllz7u/vgmXrIR3WrPFAlAGOyjOwFLtRlR2xpFiqYv9tODi1NcJENsFoWK1Q=="],
 
-    "@absolutejs/health": ["@absolutejs/health@0.6.0", "", { "dependencies": { "@absolutejs/manifest": "^0.10.0", "typebox": "^1.4.8" }, "peerDependencies": { "elysia": "^2.0.0-rc.0" }, "optionalPeers": ["elysia"] }, "sha512-Mgg0vOT9gEeWPrXZq9oQkuIavWQUU5u1U8YhK//CE6efeqDa1RVmHqtaIEZMkDG59WhXR92Z/eUvyoRBHf44EA=="],
+    "@absolutejs/health": ["@absolutejs/health@0.7.0", "", { "dependencies": { "@absolutejs/manifest": "^0.10.0", "typebox": "^1.4.8" }, "peerDependencies": { "elysia": "^2.0.0-rc.0" }, "optionalPeers": ["elysia"] }, "sha512-YwVdvUzld3Yy/pSi0T82/iroqI4n+JIQMqy6LqGJSSyoXIvpJYO0WFZ+MJtJLRzfpLXwDmwi3Bcoh5gQLk7YnQ=="],
 
     "@absolutejs/http": ["@absolutejs/http@0.0.2", "", {}, "sha512-dR7gIgS/05dpn7bfdBDiesPZp+32Mm4wBWDMoQHIsJIhWf5RtyGNoQrDrczBfoql4ehjD/p9DdDOgHD1RDSe3g=="],
 

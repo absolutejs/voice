@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.0.22-beta.693",
+  "version": "0.0.22-beta.694",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -127,7 +127,7 @@
   },
   "peerDependencies": {
     "@absolutejs/ai": ">=0.0.5",
-    "@absolutejs/health": ">=0.6.0 <0.7.0",
+    "@absolutejs/health": ">=0.6.0 <0.8.0",
     "@angular/core": ">=21 <23",
     "drizzle-orm": ">=1.0.0-rc.6 <2",
     "elysia": "^2.0.0-rc.0",
@@ -163,7 +163,7 @@
     "@absolutejs/absolute": "0.20.0-beta.492",
     "@absolutejs/ai": "0.9.4",
     "@absolutejs/changelog": "^0.10.0",
-    "@absolutejs/health": "0.6.0",
+    "@absolutejs/health": "0.7.0",
     "@angular/core": "22.0.8",
     "@electric-sql/pglite": "^0.4.5",
     "@eslint/js": "^10.0.1",
