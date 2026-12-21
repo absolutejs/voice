@@ -1,3 +1,4 @@
+import { guardVoiceAdapter } from "../spend";
 import type {
   AudioChunk,
   AudioFormat,
@@ -81,7 +82,10 @@ export type VoiceScribeOptions = {
 export const createVoiceScribe = async (
   options: VoiceScribeOptions,
 ): Promise<VoiceScribeSession> => {
-  const session: STTAdapterSession = await options.stt.open({
+  const session: STTAdapterSession = await guardVoiceAdapter(
+    options.stt,
+    "options.stt",
+  ).open({
     format: options.format,
     languageStrategy: options.languageStrategy,
     lexicon: options.lexicon,

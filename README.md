@@ -5404,3 +5404,9 @@ await Bun.write("voice.json", JSON.stringify(inspectVoiceReadiness(gate)));
 ```
 
 Run `absolute doctor --voice --evidence voice.json` within one minute. Doctor reads the compact projection locally. It retains the original check time and counts successful provider runs by provider and modality over the last minute. Missing routing or media coverage and idle sessions warrant review. Keep the full report private. See the [Voice diagnostics guide](https://github.com/absolutejs/doctor/blob/main/docs/voice-review.md).
+
+## Migrating to Voice 0.1
+
+Upgrade all Voice adapters to 0.1 and AI to 0.13. Install [Billing 0.27](https://github.com/absolutejs/billing/blob/main/docs/spend.md) in the host. Run the full session, including all callbacks, stream consumption and awaited close, inside one `withSpendRun`. The gateway must bind the exact provider configuration and input, enforce a hard duration or cost ceiling before opening and prove final usage on close. Reject sessions that cannot be bounded. A timer in the client cannot enforce a provider cap.
+
+A provider timeout stops fallback. Reconcile missing evidence before authorizing fresh work. For local or synthetic providers explicitly allow trusted routes with `withZeroCostSpend`. Never allow a remote adapter through a local route. Tests that contact a real service require a paid policy.

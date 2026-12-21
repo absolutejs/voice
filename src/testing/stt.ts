@@ -1,3 +1,4 @@
+import { guardVoiceAdapter } from "../spend";
 import {
   mergeFinalTranscriptText,
   scoreTranscriptAccuracy,
@@ -98,7 +99,7 @@ export const runSTTAdapterFixture = async (
     typeof options.openOptions === "function"
       ? options.openOptions(fixture)
       : options.openOptions;
-  const session = await adapter.open({
+  const session = await guardVoiceAdapter(adapter, "fixture").open({
     format: fixture.format,
     sessionId: `fixture-${fixture.id}`,
     ...(resolvedOpenOptions ?? {}),

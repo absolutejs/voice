@@ -1,3 +1,4 @@
+import { guardVoiceAdapter, delegateVoice } from "../spend";
 import type {
   TTSAdapter,
   TTSAdapterOpenOptions,
@@ -109,10 +110,10 @@ export const createCachedTTS = (
     return null;
   };
 
-  return {
+  return delegateVoice({
     kind: "tts",
     open: async (openOptions): Promise<TTSAdapterSession> => {
-      const session = await inner.open(openOptions);
+      const session = await guardVoiceAdapter(inner, "cache").open(openOptions);
       const audioHandlers = new Set<
         (payload: TTSAudioEvent) => void | Promise<void>
       >();
@@ -198,5 +199,5 @@ export const createCachedTTS = (
         },
       };
     },
-  };
+  });
 };

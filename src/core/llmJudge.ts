@@ -1,3 +1,4 @@
+import { voiceModelStream } from "../spend";
 import type { AIProviderConfig, AIProviderMessage } from "@absolutejs/ai";
 
 export type VoiceLLMJudgeRubricCriterion = {
@@ -205,7 +206,7 @@ export const createVoiceAIJudgeCompletion =
   (options: CreateVoiceAIJudgeCompletionOptions): VoiceLLMJudgeCompletion =>
   async ({ prompt, systemPrompt }) => {
     const messages: AIProviderMessage[] = [{ content: prompt, role: "user" }];
-    const stream = options.provider.stream({
+    const stream = voiceModelStream(options.provider, {
       messages,
       model: options.model,
       systemPrompt,

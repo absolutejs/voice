@@ -1,3 +1,4 @@
+import { voiceModelStream } from "../spend";
 import type {
   AIProviderConfig,
   AIProviderMessage,
@@ -110,7 +111,7 @@ export const createAIVoiceModel = <
 ): VoiceAgentModel<TContext, TSession, TResult> => ({
   generate: async (input) => {
     const systemPrompt = input.system ?? options.systemPrompt;
-    const stream = options.provider.stream({
+    const stream = voiceModelStream(options.provider, {
       messages: toProviderMessages(input.messages),
       model: options.model,
       // Per-call signal (a superseded speculation) takes precedence over the

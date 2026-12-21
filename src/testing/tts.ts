@@ -1,3 +1,4 @@
+import { guardVoiceAdapter } from "../spend";
 import type {
   AudioFormat,
   RealtimeAdapter,
@@ -174,12 +175,12 @@ export const runTTSAdapterFixture = async (
 
   const session =
     adapter.kind === "realtime"
-      ? await adapter.open({
+      ? await guardVoiceAdapter(adapter, "fixture").open({
           format: options.realtimeFormat ?? DEFAULT_REALTIME_FORMAT,
           sessionId: `tts-benchmark:${fixture.id}`,
           ...(openOptions ?? {}),
         })
-      : await adapter.open({
+      : await guardVoiceAdapter(adapter, "fixture").open({
           sessionId: `tts-benchmark:${fixture.id}`,
           ...(openOptions ?? {}),
         });

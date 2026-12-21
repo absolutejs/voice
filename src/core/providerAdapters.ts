@@ -1,3 +1,5 @@
+import { SpendBlocked } from "@absolutejs/billing/spend";
+import { guardVoiceAdapter, delegateVoice } from "../spend";
 import type {
   STTAdapter,
   STTAdapterOpenOptions,
@@ -170,21 +172,35 @@ const withTimeout = async <T>(input: {
   }
 
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const operation = Promise.resolve(input.run());
+  if (input.operation === "open")
+    void operation
+      .then(async (result) => {
+        if (
+          expired &&
+          result &&
+          typeof result === "object" &&
+          "close" in result &&
+          typeof result.close === "function"
+        )
+          await result.close("late-open");
+      })
+      .catch(() => {});
   try {
     return await Promise.race([
-      Promise.resolve(input.run()),
+      operation,
       new Promise<never>((_, reject) => {
-        timeout = setTimeout(
-          () =>
-            reject(
-              new VoiceIOProviderTimeoutError(
-                input.kind,
-                input.provider,
-                input.timeoutMs!,
-              ),
+        timeout = setTimeout(() => {
+          expired = true;
+          reject(
+            new VoiceIOProviderTimeoutError(
+              input.kind,
+              input.provider,
+              input.timeoutMs!,
             ),
-          input.timeoutMs,
-        );
+          );
+        }, input.timeoutMs);
       }),
     ]);
   } finally {
@@ -471,7 +487,7 @@ export const createVoiceSTTProviderRouter = <
 ): STTAdapter<TOptions> => {
   const resolver = createResolver(options);
 
-  return {
+  return delegateVoice({
     kind: "stt",
     open: async (input) => {
       const { order, selectedProvider } = await resolver.resolveOrder(input);
@@ -493,7 +509,7 @@ export const createVoiceSTTProviderRouter = <
             kind: "stt",
             operation: "open",
             provider,
-            run: () => adapter.open(input),
+            run: () => guardVoiceAdapter(adapter, provider).open(input),
             timeoutMs: getTimeoutMs(options, provider),
           });
           const providerHealth = resolver.recordSuccess(provider);
@@ -543,7 +559,12 @@ export const createVoiceSTTProviderRouter = <
             },
             input,
           );
-          if (!hasNextProvider || !shouldFallback) {
+          if (
+            error instanceof SpendBlocked ||
+            error instanceof VoiceIOProviderTimeoutError ||
+            !hasNextProvider ||
+            !shouldFallback
+          ) {
             throw error;
           }
         }
@@ -554,7 +575,7 @@ export const createVoiceSTTProviderRouter = <
         new Error("Voice STT provider router did not open a provider.")
       );
     },
-  };
+  });
 };
 
 export const createVoiceTTSProviderRouter = <
@@ -565,7 +586,7 @@ export const createVoiceTTSProviderRouter = <
 ): TTSAdapter<TOptions> => {
   const resolver = createResolver(options);
 
-  return {
+  return delegateVoice({
     kind: "tts",
     open: async (input) => {
       const { order, selectedProvider } = await resolver.resolveOrder(input);
@@ -598,7 +619,7 @@ export const createVoiceTTSProviderRouter = <
           kind: "tts",
           operation: "open",
           provider,
-          run: () => adapter.open(input),
+          run: () => guardVoiceAdapter(adapter, provider).open(input),
           timeoutMs: getTimeoutMs(options, provider),
         });
         attach(session);
@@ -675,6 +696,7 @@ export const createVoiceTTSProviderRouter = <
           await openProvider(provider, index + 1);
           break;
         } catch (error) {
+          if (error instanceof SpendBlocked) throw error;
           const shouldFallback = await failProvider({
             attempt: index + 1,
             error,
@@ -682,7 +704,11 @@ export const createVoiceTTSProviderRouter = <
             provider,
             startedAt,
           });
-          if (!shouldFallback || index >= order.length - 1) {
+          if (
+            error instanceof VoiceIOProviderTimeoutError ||
+            !shouldFallback ||
+            index >= order.length - 1
+          ) {
             throw error;
           }
         }
@@ -722,11 +748,16 @@ export const createVoiceTTSProviderRouter = <
               startedAt,
             });
             const nextProvider = order[nextProviderIndex];
-            if (!shouldFallback || !nextProvider) {
+            if (
+              error instanceof SpendBlocked ||
+              error instanceof VoiceIOProviderTimeoutError ||
+              !shouldFallback ||
+              !nextProvider
+            ) {
               throw error;
             }
             nextProviderIndex += 1;
-            await session.close("tts-provider-fallback").catch(() => {});
+            await session.close("tts-provider-fallback");
             await openProvider(nextProvider, nextProviderIndex);
           }
         }
@@ -746,5 +777,5 @@ export const createVoiceTTSProviderRouter = <
         },
       };
     },
-  };
+  });
 };

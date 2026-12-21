@@ -42,6 +42,7 @@ const createSTTSession = () => {
 };
 
 const createTTSAdapter = (input: {
+  onClose?: () => void;
   onOpen?: () => Promise<void> | void;
   onSend?: (text: string) => Promise<void> | void;
 }): TTSAdapter => ({
@@ -54,7 +55,9 @@ const createTTSAdapter = (input: {
       error: [],
     };
     return {
-      close: async () => {},
+      close: async () => {
+        input.onClose?.();
+      },
       on: (event, handler) => {
         listeners[event].push(handler as never);
         return () => {};
@@ -470,12 +473,20 @@ test("createVoiceTTSProviderRouter applies cost-cap policy", async () => {
   expect(calls).toEqual(["cheap"]);
 });
 
-test("createVoiceTTSProviderRouter falls back on open timeout", async () => {
+test("createVoiceTTSProviderRouter stops on ambiguous open timeout", async () => {
+  const calls: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const router = createVoiceTTSProviderRouter({
     adapters: {
-      backup: createTTSAdapter({}),
+      backup: createTTSAdapter({
+        onOpen: () => {
+          calls.push("backup");
+        },
+      }),
       primary: createTTSAdapter({
+        onClose: () => {
+          calls.push("closed");
+        },
         onOpen: () => new Promise((resolve) => setTimeout(resolve, 30)),
       }),
     },
@@ -491,10 +502,12 @@ test("createVoiceTTSProviderRouter falls back on open timeout", async () => {
     selectProvider: () => "primary",
   });
 
-  await router.open({
-    sessionId: "tts-router-timeout",
-  });
+  await expect(
+    router.open({ sessionId: "tts-router-timeout" }),
+  ).rejects.toThrow();
 
+  await Bun.sleep(50);
+  expect(calls).toEqual(["closed"]);
   expect(events).toMatchObject([
     {
       kind: "tts",
@@ -503,12 +516,6 @@ test("createVoiceTTSProviderRouter falls back on open timeout", async () => {
       provider: "primary",
       status: "error",
       timedOut: true,
-    },
-    {
-      kind: "tts",
-      operation: "open",
-      provider: "backup",
-      status: "fallback",
     },
   ]);
 });

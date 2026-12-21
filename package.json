@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.0.22-beta.694",
+  "version": "0.1.0",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -21,13 +21,13 @@
   "license": "BUSL-1.1",
   "author": "Alex Kahn",
   "scripts": {
-    "build": "rm -rf dist && bun build ./src/index.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts ./src/health/index.ts --outdir dist --root ./src --target bun --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/health --external '@absolutejs/health/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/spend.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts ./src/health/index.ts --outdir dist --root ./src --target bun --external '@absolutejs/billing/*' --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/health --external '@absolutejs/health/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
     "config": "absolute config",
     "format": "absolute prettier --write",
     "knip": "knip",
     "lint": "absolute eslint",
-    "release": "bun run check:package && npm publish --access public --tag beta",
-    "test": "bun test ./test/local-network/*.test.ts && bun test ./test/*.test.ts",
+    "release": "bun run check:package && npm publish --access public",
+    "test": "bun test --preload ./synthetic.ts ./test/local-network/*.test.ts && bun test --preload ./synthetic.ts ./test/*.test.ts",
     "test:adapters": "bun test ./test/live/*.test.ts",
     "test:assemblyai": "bun test ./test/live/assemblyai.live.test.ts",
     "test:deepgram": "bun test ./test/live/deepgram.live.test.ts",
@@ -89,7 +89,11 @@
       "import": "./dist/manifest.js",
       "types": "./dist/manifest.d.ts"
     },
-    "./manifest.json": "./dist/manifest.json"
+    "./manifest.json": "./dist/manifest.json",
+    "./spend": {
+      "types": "./dist/spend.d.ts",
+      "import": "./dist/spend.js"
+    }
   },
   "typesVersions": {
     "*": {
@@ -122,11 +126,14 @@
       ],
       "health": [
         "dist/health/index.d.ts"
+      ],
+      "spend": [
+        "dist/spend.d.ts"
       ]
     }
   },
   "peerDependencies": {
-    "@absolutejs/ai": ">=0.0.5",
+    "@absolutejs/ai": ">=0.13.0 <0.14.0",
     "@absolutejs/health": ">=0.6.0 <0.8.0",
     "@angular/core": ">=21 <23",
     "drizzle-orm": ">=1.0.0-rc.6 <2",
@@ -157,11 +164,12 @@
   "dependencies": {
     "@absolutejs/manifest": "^0.10.0",
     "@absolutejs/media": "^0.0.1-beta.26",
-    "typebox": "^1.4.8"
+    "typebox": "^1.4.8",
+    "@absolutejs/billing": "0.27.0"
   },
   "devDependencies": {
     "@absolutejs/absolute": "0.20.0-beta.492",
-    "@absolutejs/ai": "0.9.4",
+    "@absolutejs/ai": "0.13.0",
     "@absolutejs/changelog": "^0.10.0",
     "@absolutejs/health": "0.7.0",
     "@angular/core": "22.0.8",

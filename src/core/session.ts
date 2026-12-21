@@ -1,3 +1,4 @@
+import { guardVoiceAdapter } from "../spend";
 import { Buffer } from "node:buffer";
 import {
   recordVoiceFailure,
@@ -2452,7 +2453,10 @@ export const createVoiceSession = <
     let lastFallbackTranscriptAt = 0;
 
     try {
-      fallbackSession = await sttFallback.adapter.open({
+      fallbackSession = await guardVoiceAdapter(
+        sttFallback.adapter,
+        "sttFallback.adapter",
+      ).open({
         format: DEFAULT_FORMAT,
         languageStrategy: options.languageStrategy,
         lexicon,
@@ -3074,7 +3078,7 @@ export const createVoiceSession = <
 
     const openedSession = await Promise.resolve(
       options.realtime
-        ? options.realtime.open({
+        ? guardVoiceAdapter(options.realtime, "options.realtime").open({
             format: options.realtimeInputFormat ?? DEFAULT_REALTIME_FORMAT,
             languageStrategy: options.languageStrategy,
             lexicon,
@@ -3082,7 +3086,7 @@ export const createVoiceSession = <
             phraseHints,
             sessionId: options.id,
           })
-        : inputAdapter.open({
+        : guardVoiceAdapter(inputAdapter, "inputAdapter").open({
             format: DEFAULT_FORMAT,
             languageStrategy: options.languageStrategy,
             lexicon,
@@ -3177,7 +3181,7 @@ export const createVoiceSession = <
 
     ttsSessionPromise = (async () => {
       const openedSession = await Promise.resolve(
-        ttsAdapter.open({
+        guardVoiceAdapter(ttsAdapter, "ttsAdapter").open({
           lexicon,
           prosody: options.prosody,
           sessionId: options.id,
