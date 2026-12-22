@@ -5427,3 +5427,13 @@ Run `absolute doctor --voice --evidence voice.json` within one minute. Doctor re
 Upgrade all Voice adapters to 0.1 and AI to 0.13. Install [Billing 0.27](https://github.com/absolutejs/billing/blob/main/docs/spend.md) in the host. Run the full session, including all callbacks, stream consumption and awaited close, inside one `withSpendRun`. The gateway must bind the exact provider configuration and input, enforce a hard duration or cost ceiling before opening and prove final usage on close. Reject sessions that cannot be bounded. A timer in the client cannot enforce a provider cap.
 
 A provider timeout stops fallback. Reconcile missing evidence before authorizing fresh work. For local or synthetic providers explicitly allow trusted routes with `withZeroCostSpend`. Never allow a remote adapter through a local route. Tests that contact a real service require a paid policy.
+
+## Migrating to Voice 0.2
+
+Every VoiceAgentTool declares execution as read-only or side-effect. Trust only host-reviewed reads. Provide policies by exact remote name to createVoiceMCPToolset. Unlisted tools remain hidden and duplicate names fail. Classify paid or mutating calls as side effects. Keep independent Billing admission for paid providers.
+
+For side effects, including end call, transfer, DTMF, voicemail and HTTP helpers, supply authorize. Vapi imports also require a host authorizer. Validate the authenticated tenant, account, session, tool version, destination and exact arguments. Return an approval and a scoped Reliability 0.2.3 createPostgresToolLedger<string>. Apply TOOL_LEDGER_SCHEMA_SQL before traffic. The grant has tenant, account, stable businessKey, one-time authorizationId and expiresAt in Unix milliseconds. Keep the key stable across retries. Never derive authority from model output or discovery hints.
+
+Store the encoded result envelope in durable protected storage with save and load. Only return JSON data. The handler receives an idempotencyKey and optional signal. HTTP tools require HTTPS and reject redirects. Run retries only for trusted reads. Trace or formatting failure must never repeat an action. A timeout cannot undo an action already sent. Fence workers, verify the external outcome, then resolve pending ledger entries with evidence. Confirm the verified result or record no effect before issuing a fresh grant.
+
+The MCP bridge accepts a structural SDK client. Scope client policies separately if your underlying client also enforces its own outgoing grant. Lifecycle requests returned by the model are proposals. Apply the same trusted authorization before your host acts on them.

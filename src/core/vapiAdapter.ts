@@ -196,6 +196,7 @@ export type VoiceFromVapiAssistantOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 > = {
+  authorize: import("./toolSafety").VoiceAuthorization;
   assistantId?: string;
   customToolFactory?: VoiceFromVapiCustomToolFactory<
     TContext,
@@ -328,6 +329,7 @@ const buildToolFromVapi = <
   const type = raw.type ?? "function";
   if (type === "endCall") {
     return createVoiceEndCallTool<TContext, TSession, TResult>({
+      authorize: options.authorize,
       description: raw.function?.description ?? raw.description,
       name: raw.function?.name ?? "endCall",
     }) as VoiceAgentTool<
@@ -368,6 +370,7 @@ const buildToolFromVapi = <
     }
 
     return createVoiceTransferCallTool<TContext, TSession, TResult>({
+      authorize: options.authorize,
       description: raw.function?.description ?? raw.description,
       destinations,
       name: raw.function?.name ?? "transferCall",
@@ -392,6 +395,7 @@ const buildToolFromVapi = <
     }
 
     return createVoiceDTMFTool<TContext, TSession>({
+      authorize: options.authorize,
       description: raw.function?.description ?? raw.description,
       name: raw.function?.name ?? "sendDTMF",
       send,
@@ -405,6 +409,7 @@ const buildToolFromVapi = <
   }
   if (type === "voicemail") {
     return createVoiceVoicemailDetectionTool<TContext, TSession, TResult>({
+      authorize: options.authorize,
       description: raw.function?.description ?? raw.description,
       name: raw.function?.name ?? "markVoicemail",
     }) as VoiceAgentTool<
@@ -430,6 +435,7 @@ const buildToolFromVapi = <
       TSession,
       Record<string, unknown>
     >({
+      authorize: options.authorize,
       description:
         raw.function?.description ?? raw.description ?? `Call ${raw.url}`,
       fetch: options.fetch,
@@ -479,6 +485,7 @@ const buildToolFromVapi = <
         TSession,
         Record<string, unknown>
       >({
+        authorize: options.authorize,
         description:
           raw.function?.description ??
           raw.description ??

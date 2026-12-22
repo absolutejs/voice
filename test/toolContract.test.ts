@@ -13,6 +13,7 @@ import {
 test("runVoiceToolContract validates retry and idempotency behavior", async () => {
   let calls = 0;
   const tool = createVoiceAgentTool({
+    execution: "read-only" as const,
     execute: () => {
       calls += 1;
       if (calls === 1) {
@@ -63,6 +64,7 @@ test("runVoiceToolContract validates retry and idempotency behavior", async () =
 
 test("runVoiceToolContract reports timeout and error shaping failures", async () => {
   const tool = createVoiceAgentTool({
+    execution: "read-only" as const,
     execute: async () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       return { ok: true };
@@ -110,6 +112,7 @@ test("createVoiceToolContract assert throws with actionable issues", async () =>
     ],
     id: "broken-tool",
     tool: createVoiceAgentTool({
+      execution: "read-only" as const,
       execute: () => ({ ok: false }),
       name: "broken_tool",
     }),
@@ -136,6 +139,7 @@ test("runVoiceToolContractSuite aggregates contract reports", async () => {
         ],
         id: "healthy-tool",
         tool: createVoiceAgentTool({
+          execution: "read-only" as const,
           execute: () => ({ ok: true }),
           name: "healthy_tool",
         }),
@@ -153,6 +157,7 @@ test("runVoiceToolContractSuite aggregates contract reports", async () => {
         ],
         id: "broken-tool",
         tool: createVoiceAgentTool({
+          execution: "read-only" as const,
           execute: () => ({ ok: false }),
           name: "broken_tool",
         }),
@@ -190,6 +195,7 @@ test("createVoiceToolContractRoutes exposes json and html reports", async () => 
         ],
         id: "healthy-tool",
         tool: createVoiceAgentTool({
+          execution: "read-only" as const,
           execute: () => ({ ok: true }),
           name: "healthy_tool",
         }),

@@ -260,6 +260,7 @@ test("createVoiceAssistant records run analytics trace events", async () => {
     },
     tools: [
       createVoiceAgentTool({
+        execution: "read-only" as const,
         execute: () => ({
           ok: true,
         }),

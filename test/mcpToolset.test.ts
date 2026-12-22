@@ -31,9 +31,21 @@ const api = {} as VoiceSessionHandle<
 >;
 const turn = { committedAt: 0, id: "t", text: "hi", transcripts: [] };
 
+const policies = {
+  a: { execution: "read-only" },
+  b: { execution: "read-only" },
+  boom: { execution: "read-only" },
+  c: { execution: "read-only" },
+  get_balance: { execution: "read-only" },
+  get_weather: { execution: "read-only" },
+  multi: { execution: "read-only" },
+  search: { execution: "read-only" },
+  structured: { execution: "read-only" },
+} as const;
 describe("createVoiceMCPToolset", () => {
   test("bridges MCP tools into VoiceAgentTools with schema + description", async () => {
     const tools = await createVoiceMCPToolset({
+      policies,
       client: mockClient(
         [
           {
@@ -59,6 +71,7 @@ describe("createVoiceMCPToolset", () => {
     const calls: Array<{ name: string; arguments?: Record<string, unknown> }> =
       [];
     const tools = await createVoiceMCPToolset({
+      policies,
       client: mockClient([{ name: "search" }], calls, () => ({
         content: [{ text: "results", type: "text" }],
       })),
@@ -82,6 +95,7 @@ describe("createVoiceMCPToolset", () => {
 
   test("allow-list and block-list filter exposed tools", async () => {
     const allowOnly = await createVoiceMCPToolset({
+      policies,
       allowedTools: ["a"],
       client: mockClient(
         [{ name: "a" }, { name: "b" }, { name: "c" }],
@@ -92,6 +106,7 @@ describe("createVoiceMCPToolset", () => {
     expect(allowOnly.map((tool) => tool.name)).toEqual(["a"]);
 
     const blocked = await createVoiceMCPToolset({
+      policies,
       blockedTools: ["b"],
       client: mockClient(
         [{ name: "a" }, { name: "b" }, { name: "c" }],
@@ -104,6 +119,7 @@ describe("createVoiceMCPToolset", () => {
 
   test("flattens multiple text blocks and falls back to structuredContent", async () => {
     const [textTool, structuredTool] = await createVoiceMCPToolset({
+      policies,
       client: mockClient(
         [{ name: "multi" }, { name: "structured" }],
         [],
@@ -138,6 +154,7 @@ describe("createVoiceMCPToolset", () => {
 
   test("marks isError and the resultToMessage reflects it", async () => {
     const [tool] = await createVoiceMCPToolset({
+      policies,
       client: mockClient([{ name: "boom" }], [], () => ({
         content: [{ text: "permission denied", type: "text" }],
         isError: true,
@@ -152,12 +169,13 @@ describe("createVoiceMCPToolset", () => {
     });
     expect(result?.isError).toBe(true);
     expect(tool?.resultToMessage?.(result!)).toBe(
-      "Tool error: permission denied",
+      "Tool error: remote operation failed",
     );
   });
 
   test("an agent can call a bridged MCP tool end to end", async () => {
     const tools = await createVoiceMCPToolset({
+      policies,
       client: mockClient(
         [{ description: "Get account balance", name: "get_balance" }],
         [],

@@ -1,3 +1,4 @@
+import { delegatesToProtectedTool, protectVoiceTool } from "./toolSafety";
 import { Elysia } from "elysia";
 import type { VoiceAgentTool } from "./agent";
 import type { VoiceTraceEventStore } from "./trace";
@@ -457,49 +458,50 @@ export const createVoiceGuardrailRuntime = <
 
   const wrapTool = <TArgs extends Record<string, unknown>, TToolResult>(
     tool: VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TResult>,
-  ): VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TResult> => ({
-    ...tool,
-    execute: async (input) => {
-      const inputDecision = await evaluate({
-        content: JSON.stringify({
-          args: input.args,
-          toolName: tool.name,
-        }),
-        metadata: {
-          runtime: options.name,
-          surface: "live-tool-input",
-          toolName: tool.name,
-        },
-        sessionId: input.session.id,
-        stage: "tool-input",
-        turnId: input.turn.id,
-      });
-      if (!inputDecision.allowed) {
-        throw new Error(`Guardrail blocked tool input for ${tool.name}.`);
-      }
+  ): VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TResult> =>
+    delegatesToProtectedTool({
+      ...tool,
+      execute: async (input) => {
+        const inputDecision = await evaluate({
+          content: JSON.stringify({
+            args: input.args,
+            toolName: tool.name,
+          }),
+          metadata: {
+            runtime: options.name,
+            surface: "live-tool-input",
+            toolName: tool.name,
+          },
+          sessionId: input.session.id,
+          stage: "tool-input",
+          turnId: input.turn.id,
+        });
+        if (!inputDecision.allowed) {
+          throw new Error(`Guardrail blocked tool input for ${tool.name}.`);
+        }
 
-      const result = await tool.execute(input);
-      const outputDecision = await evaluate({
-        content: JSON.stringify({
-          result,
-          toolName: tool.name,
-        }),
-        metadata: {
-          runtime: options.name,
-          surface: "live-tool-output",
-          toolName: tool.name,
-        },
-        sessionId: input.session.id,
-        stage: "tool-output",
-        turnId: input.turn.id,
-      });
-      if (!outputDecision.allowed) {
-        throw new Error(`Guardrail blocked tool output for ${tool.name}.`);
-      }
+        const result = await protectVoiceTool(tool).execute(input);
+        const outputDecision = await evaluate({
+          content: JSON.stringify({
+            result,
+            toolName: tool.name,
+          }),
+          metadata: {
+            runtime: options.name,
+            surface: "live-tool-output",
+            toolName: tool.name,
+          },
+          sessionId: input.session.id,
+          stage: "tool-output",
+          turnId: input.turn.id,
+        });
+        if (!outputDecision.allowed) {
+          throw new Error(`Guardrail blocked tool output for ${tool.name}.`);
+        }
 
-      return result;
-    },
-  });
+        return result;
+      },
+    });
 
   return {
     assistantGuardrails,

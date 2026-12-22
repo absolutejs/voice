@@ -1,3 +1,4 @@
+import { protectVoiceTool, type VoiceExecution } from "./toolSafety";
 import type {
   VoiceLLMUsage,
   VoiceOnTurnObjectHandler,
@@ -111,9 +112,11 @@ export type VoiceAgentTool<
   TArgs = Record<string, unknown>,
   TToolResult = unknown,
   TRouteResult = unknown,
-> = {
+> = VoiceExecution & {
   description?: string;
   execute: (input: {
+    signal?: AbortSignal;
+    idempotencyKey?: string;
     api: VoiceSessionHandle<TContext, TSession, TRouteResult>;
     args: TArgs;
     context: TContext;
@@ -251,6 +254,7 @@ export type VoiceAgent<
   id: string;
   onTurn: VoiceOnTurnObjectHandler<TContext, TSession, TResult>;
   run: (input: {
+    signal?: AbortSignal;
     api: VoiceSessionHandle<TContext, TSession, TResult>;
     context: TContext;
     messages?: VoiceAgentMessage[];
@@ -674,8 +678,10 @@ export const createVoiceAgent = <
   options: VoiceAgentOptions<TContext, TSession, TResult>,
 ): VoiceAgent<TContext, TSession, TResult> => {
   const toolMap = new Map(
-    options.tools?.map((tool) => [tool.name, tool]) ?? [],
+    options.tools?.map((tool) => [tool.name, protectVoiceTool(tool)]) ?? [],
   );
+  if (toolMap.size !== (options.tools?.length ?? 0))
+    throw Error("Duplicate voice tools");
   const maxToolRounds = Math.max(0, options.maxToolRounds ?? 2);
   const audit = resolveVoiceAgentAuditLogger(options.audit);
 
@@ -745,13 +751,16 @@ export const createVoiceAgent = <
     let output: VoiceAgentModelOutput<TResult> = {};
     // Sum LLM token usage across every tool round so the session meters the whole
     // turn's conversational cost, not just the final round.
+    const ids = new Map<string, string>();
     let turnUsage: VoiceLLMUsage | undefined;
 
     for (let round = 0; round <= maxToolRounds; round += 1) {
       const modelStartedAt = Date.now();
       stamp(`agent.round${round}.generate-start`);
       try {
+        input.signal?.throwIfAborted();
         output = await options.model.generate({
+          signal: input.signal,
           agentId: options.id,
           context: input.context,
           messages,
@@ -816,6 +825,22 @@ export const createVoiceAgent = <
         type: "agent.model",
       });
 
+      input.signal?.throwIfAborted();
+      if (output.toolCalls) {
+        if (output.toolCalls.length > 128)
+          throw Error("Too many voice tool calls");
+        output.toolCalls = output.toolCalls.filter((call) => {
+          if (call.id === undefined) return true;
+          if (typeof call.id !== "string" || !call.id.trim())
+            throw Error("Invalid voice tool ID");
+          const fingerprint = JSON.stringify([call.name, call.args]);
+          const prior = ids.get(call.id);
+          if (prior && prior !== fingerprint)
+            throw Error("Conflicting voice tool call");
+          ids.set(call.id, fingerprint);
+          return !prior;
+        });
+      }
       if (options.toolPolicy && output.toolCalls?.length) {
         const allowedToolCalls: VoiceAgentToolCall[] = [];
         for (const toolCall of output.toolCalls) {
@@ -954,21 +979,23 @@ export const createVoiceAgent = <
                 session: input.session,
                 tool,
                 toolCallId: toolCall.id,
+                signal: input.signal,
                 turn: input.turn,
               })
             : undefined;
           if (runtimeResult?.status === "error") {
             throw new Error(runtimeResult.error);
           }
-          const result =
-            runtimeResult?.result ??
-            (await tool.execute({
-              api: input.api,
-              args: toolCall.args,
-              context: input.context,
-              session: input.session,
-              turn: input.turn,
-            }));
+          const result = runtimeResult
+            ? runtimeResult.result
+            : await tool.execute({
+                signal: input.signal,
+                api: input.api,
+                args: toolCall.args,
+                context: input.context,
+                session: input.session,
+                turn: input.turn,
+              });
           const content =
             runtimeResult?.content ??
             tool.resultToMessage?.(result) ??
@@ -1033,7 +1060,7 @@ export const createVoiceAgent = <
             endTurnAfterDispatch = true;
           }
         } catch (error) {
-          const errorMessage = toErrorMessage(error);
+          const errorMessage = "Voice tool failed";
           toolResults.push({
             error: errorMessage,
             status: "error",
@@ -1495,4 +1522,5 @@ export const createVoiceAgentTool = <
   TRouteResult = unknown,
 >(
   tool: VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TRouteResult>,
-): VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TRouteResult> => tool;
+): VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TRouteResult> =>
+  protectVoiceTool(tool);

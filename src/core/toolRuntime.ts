@@ -1,3 +1,4 @@
+import { protectVoiceTool, delegatesToProtectedTool } from "./toolSafety";
 import type {
   VoiceAgentTool,
   VoiceAgentToolResult,
@@ -47,6 +48,7 @@ export type VoiceToolRuntimeExecuteInput<
   session: TSession;
   tool: VoiceAgentTool<TContext, TSession, TArgs, TToolResult, TRouteResult>;
   toolCallId?: string;
+  signal?: AbortSignal;
   turn: VoiceTurnRecord;
 };
 
@@ -170,14 +172,18 @@ export const createVoiceToolRuntime = <
     TSession,
     TRouteResult
   >["execute"] = async (input) => {
-    const idempotencyKey = options.idempotencyKey?.({
-      args: input.args,
-      context: input.context,
-      session: input.session,
-      toolCallId: input.toolCallId,
-      toolName: input.tool.name,
-      turn: input.turn,
-    });
+    const tool = protectVoiceTool(input.tool);
+    const idempotencyKey =
+      tool.execution === "side-effect"
+        ? undefined
+        : options.idempotencyKey?.({
+            args: input.args,
+            context: input.context,
+            session: input.session,
+            toolCallId: input.toolCallId,
+            toolName: input.tool.name,
+            turn: input.turn,
+          });
 
     if (idempotencyKey) {
       const cached = completed.get(idempotencyKey);
@@ -195,17 +201,30 @@ export const createVoiceToolRuntime = <
 
     const runPromise = (async () => {
       const startedAt = Date.now();
-      const maxRetries = Math.max(0, options.maxRetries ?? 0);
+      const maxRetries =
+        tool.execution === "side-effect" ? 0 : (options.maxRetries ?? 0);
+      if (
+        !Number.isSafeInteger(maxRetries) ||
+        maxRetries < 0 ||
+        maxRetries > 10
+      )
+        throw Error("Invalid voice retry limit");
       let attempts = 0;
       let lastError: unknown;
       let timedOut = false;
 
       for (let retry = 0; retry <= maxRetries; retry += 1) {
+        input.signal?.throwIfAborted();
+        let returned = false;
+        const controller = new AbortController();
         attempts = retry + 1;
         try {
           const result = await withTimeout(
             Promise.resolve(
-              input.tool.execute({
+              tool.execute({
+                signal: input.signal
+                  ? AbortSignal.any([input.signal, controller.signal])
+                  : controller.signal,
                 api: input.api,
                 args: input.args,
                 context: input.context,
@@ -215,6 +234,7 @@ export const createVoiceToolRuntime = <
             ),
             options.timeoutMs,
           );
+          returned = true;
           const elapsedMs = Date.now() - startedAt;
           const content =
             input.tool.resultToMessage?.(result) ?? formatToolResult(result);
@@ -229,26 +249,31 @@ export const createVoiceToolRuntime = <
             toolCallId: input.toolCallId,
             toolName: input.tool.name,
           };
-          await options.trace?.append({
-            at: Date.now(),
-            payload: {
-              attempts,
-              elapsedMs,
-              idempotencyKey,
-              status: "ok",
-              toolCallId: input.toolCallId,
-              toolName: input.tool.name,
-            },
-            scenarioId: input.session.scenarioId,
-            sessionId: input.session.id,
-            turnId: input.turn.id,
-            type: "agent.tool",
-          });
-
+          try {
+            await options.trace?.append({
+              at: Date.now(),
+              payload: {
+                attempts,
+                elapsedMs,
+                idempotencyKey,
+                status: "ok",
+                toolCallId: input.toolCallId,
+                toolName: input.tool.name,
+              },
+              scenarioId: input.session.scenarioId,
+              sessionId: input.session.id,
+              turnId: input.turn.id,
+              type: "agent.tool",
+            });
+          } catch {
+            /* A failed trace cannot repeat a completed operation. */
+          }
           return runtimeResult;
         } catch (error) {
+          controller.abort();
           lastError = error;
           timedOut ||= toErrorMessage(error).includes("timed out");
+          if (returned || timedOut) break;
           if (retry < maxRetries) {
             const delay = resolveRetryDelay(options.retryDelayMs, {
               attempt: attempts,
@@ -266,7 +291,7 @@ export const createVoiceToolRuntime = <
       const runtimeResult: VoiceToolRuntimeResult = {
         attempts,
         elapsedMs,
-        error: toErrorMessage(lastError),
+        error: timedOut ? "Voice tool timed out" : "Voice tool failed",
         idempotencyKey,
         status: "error",
         timedOut,
@@ -315,19 +340,20 @@ export const createVoiceToolRuntime = <
 
   return {
     execute,
-    wrapTool: (tool) => ({
-      ...tool,
-      execute: async (input) => {
-        const result = await execute({
-          ...input,
-          tool,
-        });
-        if (result.status === "error") {
-          throw new Error(result.error);
-        }
+    wrapTool: (tool) =>
+      delegatesToProtectedTool({
+        ...tool,
+        execute: async (input) => {
+          const result = await execute({
+            ...input,
+            tool,
+          });
+          if (result.status === "error") {
+            throw new Error(result.error);
+          }
 
-        return result.result as never;
-      },
-    }),
+          return result.result as never;
+        },
+      }),
   };
 };

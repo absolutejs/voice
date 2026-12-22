@@ -217,6 +217,7 @@ export const createVoiceRAGTool = <
     name,
     parameters,
     resultToMessage: options.resultToMessage ?? ((result) => result.message),
+    execution: "read-only",
     execute: async ({ args, context }) => {
       const query = typeof args?.query === "string" ? args.query.trim() : "";
       if (query.length === 0) {

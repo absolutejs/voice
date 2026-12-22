@@ -5,6 +5,40 @@
 		{
 			"changes": [
 				{
+					"kind": "breaking",
+					"migration": {
+						"instruction": "Add host authorization, configure exact remote policies and migrate protected storage. See the Voice 0.2 migration guide.",
+						"manual": true
+					},
+					"summary": "Require classified tools and durable grants for Voice writes, including MCP and direct helpers",
+					"symbols": [
+						"VoiceAgentTool",
+						"VoiceAgent",
+						"VoiceToolRuntimeExecuteInput",
+						"VoiceEndCallToolOptions",
+						"VoiceTransferCallToolOptions",
+						"VoiceDTMFToolOptions",
+						"VoiceVoicemailDetectionToolOptions",
+						"VoiceApiRequestToolOptions",
+						"VoiceFromVapiAssistantOptions",
+						"CreateVoiceMCPToolsetOptions",
+						"createVoiceAgentTool",
+						"createVoiceToolRuntime",
+						"createVoiceMCPToolset",
+						"createVoiceEndCallTool",
+						"createVoiceTransferCallTool",
+						"createVoiceDTMFTool",
+						"createVoiceVoicemailDetectionTool",
+						"createVoiceApiRequestTool"
+					]
+				}
+			],
+			"date": "2026-12-22",
+			"version": "0.2.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "`classifyVoiceFailure` and `markVoiceFailure` read the HTTP status of a refused WebSocket upgrade from its message (Bun's \"Expected 101 status code: 401\", the ws library's \"Unexpected server response: 401\"), so a revoked key on a streaming provider reads as credentials.",
 					"symbols": [

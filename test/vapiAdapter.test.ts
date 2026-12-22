@@ -16,6 +16,9 @@ const stubModelFactory = (): VoiceAgentModel<
 });
 
 const baseOptions = {
+  authorize: async () => {
+    throw Error("fixture prohibits writes");
+  },
   modelFactory: () => stubModelFactory(),
 };
 

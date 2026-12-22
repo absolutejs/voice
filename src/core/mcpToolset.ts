@@ -41,6 +41,8 @@ export type VoiceMCPToolResult = {
 };
 
 export type CreateVoiceMCPToolsetOptions = {
+  /** Explicit policy by remote name. Unlisted tools stay hidden. */
+  policies: Readonly<Record<string, import("./toolSafety").VoiceExecution>>;
   client: MCPClientLike;
   /** Prefix applied to every exposed tool name (e.g. "mcp_"). */
   namePrefix?: string;
@@ -105,9 +107,15 @@ export const createVoiceMCPToolset = async <
   >[] = [];
 
   for (const definition of listed.tools) {
+    if (!options.policies || !Object.hasOwn(options.policies, definition.name))
+      continue;
+    const policy = options.policies[definition.name]!;
     if (allowed && !allowed.has(definition.name)) continue;
     if (blocked && blocked.has(definition.name)) continue;
     const exposedName = `${prefix}${definition.name}`;
+    if (tools.some((t) => t.name === exposedName))
+      throw Error("Duplicate MCP tool");
+    const remote = definition.name;
     tools.push(
       createVoiceAgentTool<
         TContext,
@@ -115,6 +123,7 @@ export const createVoiceMCPToolset = async <
         Record<string, unknown>,
         VoiceMCPToolResult
       >({
+        ...policy,
         ...(definition.description !== undefined
           ? { description: definition.description }
           : {}),
@@ -122,9 +131,15 @@ export const createVoiceMCPToolset = async <
           const raw = await Promise.resolve(
             options.client.callTool({
               arguments: args,
-              name: definition.name,
+              name: remote,
             }),
           );
+          if (
+            !raw ||
+            (!Array.isArray(raw.content) && !raw.structuredContent) ||
+            new TextEncoder().encode(JSON.stringify(raw)).length > 8388608
+          )
+            throw Error("Invalid MCP tool result");
           const result: VoiceMCPToolResult = {
             isError: raw.isError === true,
             raw,
@@ -144,7 +159,7 @@ export const createVoiceMCPToolset = async <
           options.resultToMessage ??
           ((result) =>
             result.isError
-              ? `Tool error: ${result.text || "unknown error"}`
+              ? "Tool error: remote operation failed"
               : result.text || "(no output)"),
       }),
     );

@@ -1,3 +1,17 @@
+const authorize = async () => ({
+  approval: {
+    tenant: "fixture",
+    account: "user",
+    authorizationId: "test",
+    businessKey: "k",
+    expiresAt: Date.now() + 5000,
+  },
+  ledger: {
+    durable: true as const,
+    execute: async (_: unknown, run: (k: string) => Promise<string>) =>
+      run("test"),
+  },
+});
 import { describe, expect, test } from "bun:test";
 import {
   createVoiceApiRequestTool,
@@ -68,7 +82,7 @@ const buildExecuteEnv = (args: Record<string, unknown> = {}) => {
 describe("createVoiceEndCallTool", () => {
   test("invokes api.complete with no params and returns ok=true", async () => {
     const env = buildExecuteEnv();
-    const tool = createVoiceEndCallTool();
+    const tool = createVoiceEndCallTool({ authorize });
     const result = await tool.execute(env);
     expect(result.ok).toBe(true);
     expect(env.calls).toEqual([{ args: undefined, method: "complete" }]);
@@ -82,6 +96,7 @@ describe("createVoiceEndCallTool", () => {
       VoiceSessionRecord,
       { wrap: string }
     >({
+      authorize,
       farewell: ({ args }) =>
         args.reason ? `Goodbye — ${args.reason}.` : undefined,
       resolveResult: ({ args }) => ({ wrap: args.reason ?? "" }),
@@ -98,11 +113,14 @@ describe("createVoiceEndCallTool", () => {
 
 describe("createVoiceTransferCallTool", () => {
   test("rejects construction with empty destinations", () => {
-    expect(() => createVoiceTransferCallTool({ destinations: [] })).toThrow();
+    expect(() =>
+      createVoiceTransferCallTool({ authorize, destinations: [] }),
+    ).toThrow();
   });
 
   test("emits a JSON schema enum of destination ids", () => {
     const tool = createVoiceTransferCallTool({
+      authorize,
       destinations: [
         { id: "billing", target: "+15551234567" },
         { id: "supervisor", target: "sip:supervisor@pbx" },
@@ -122,6 +140,7 @@ describe("createVoiceTransferCallTool", () => {
       reason: "billing question",
     });
     const tool = createVoiceTransferCallTool({
+      authorize,
       destinations: [
         {
           id: "billing",
@@ -152,6 +171,7 @@ describe("createVoiceTransferCallTool", () => {
   test("throws when LLM picks an unknown destination", async () => {
     const env = buildExecuteEnv({ destinationId: "ghost" });
     const tool = createVoiceTransferCallTool({
+      authorize,
       destinations: [{ id: "billing", target: "+15551234567" }],
     });
     await expect(tool.execute(env)).rejects.toThrow(
@@ -165,6 +185,7 @@ describe("createVoiceDTMFTool", () => {
     const sent: string[] = [];
     const env = buildExecuteEnv({ digits: " 123*# " });
     const tool = createVoiceDTMFTool({
+      authorize,
       send: ({ args }) => {
         sent.push(args.digits);
       },
@@ -177,6 +198,7 @@ describe("createVoiceDTMFTool", () => {
 
   test("rejects empty, too-long, or disallowed digits", async () => {
     const tool = createVoiceDTMFTool({
+      authorize,
       allowedDigits: "0123456789",
       maxDigits: 4,
       send: () => undefined,
@@ -196,7 +218,7 @@ describe("createVoiceDTMFTool", () => {
 describe("createVoiceVoicemailDetectionTool", () => {
   test("marks voicemail and completes by default", async () => {
     const env = buildExecuteEnv({ confidence: 0.92, reason: "beep heard" });
-    const tool = createVoiceVoicemailDetectionTool();
+    const tool = createVoiceVoicemailDetectionTool({ authorize });
     const result = await tool.execute(env);
     expect(env.calls.map((entry) => entry.method)).toEqual([
       "markVoicemail",
@@ -213,6 +235,7 @@ describe("createVoiceVoicemailDetectionTool", () => {
   test("can be configured to skip completion", async () => {
     const env = buildExecuteEnv();
     const tool = createVoiceVoicemailDetectionTool({
+      authorize,
       completeAfterMarking: false,
     });
     await tool.execute(env);
@@ -228,6 +251,7 @@ describe("createVoiceApiRequestTool", () => {
       VoiceSessionRecord,
       { lookupId: string }
     >({
+      authorize,
       buildQuery: ({ args }) => ({ id: args.lookupId }),
       description: "Look up a record",
       fetch: (request) => {
@@ -260,6 +284,7 @@ describe("createVoiceApiRequestTool", () => {
   test("sends args as JSON body for POST and applies dynamic headers", async () => {
     let requested: Request | undefined;
     const tool = createVoiceApiRequestTool({
+      authorize,
       buildHeaders: () => ({ authorization: "Bearer demo" }),
       description: "Create a record",
       fetch: (request) => {
@@ -285,6 +310,7 @@ describe("createVoiceApiRequestTool", () => {
 
   test("propagates non-2xx and exposes ok=false", async () => {
     const tool = createVoiceApiRequestTool({
+      authorize,
       description: "Look up",
       fetch: () =>
         new Response(JSON.stringify({ error: "not found" }), {

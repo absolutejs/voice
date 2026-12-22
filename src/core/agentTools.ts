@@ -20,6 +20,7 @@ export type VoiceEndCallToolOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 > = {
+  authorize: import("./toolSafety").VoiceAuthorization;
   description?: string;
   farewell?:
     | string
@@ -41,7 +42,7 @@ export const createVoiceEndCallTool = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: VoiceEndCallToolOptions<TContext, TSession, TResult> = {},
+  options: VoiceEndCallToolOptions<TContext, TSession, TResult>,
 ): VoiceAgentTool<
   TContext,
   TSession,
@@ -59,6 +60,8 @@ export const createVoiceEndCallTool = <
     description:
       options.description ??
       "End the call gracefully. Call this only when the conversation is complete or the caller asks to hang up.",
+    execution: "side-effect",
+    authorize: options.authorize,
     name: options.name ?? "endCall",
     parameters: {
       additionalProperties: false,
@@ -113,6 +116,7 @@ export type VoiceTransferCallToolOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 > = {
+  authorize: import("./toolSafety").VoiceAuthorization;
   description?: string;
   destinations: readonly VoiceTransferCallToolDestination[];
   name?: string;
@@ -160,6 +164,8 @@ export const createVoiceTransferCallTool = <
     description:
       options.description ??
       `Transfer the caller to a human or another route. Available destinations:\n${destinationDocs}`,
+    execution: "side-effect",
+    authorize: options.authorize,
     name: options.name ?? "transferCall",
     parameters: {
       additionalProperties: false,
@@ -226,6 +232,7 @@ export type VoiceDTMFToolOptions<
   TContext = unknown,
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
 > = {
+  authorize: import("./toolSafety").VoiceAuthorization;
   allowedDigits?: string;
   description?: string;
   maxDigits?: number;
@@ -265,6 +272,8 @@ export const createVoiceDTMFTool = <
     description:
       options.description ??
       "Send DTMF (touch-tone) digits to the active call. Use for IVR navigation and keypad entry.",
+    execution: "side-effect",
+    authorize: options.authorize,
     name: options.name ?? "sendDTMF",
     parameters: {
       additionalProperties: false,
@@ -328,6 +337,7 @@ export type VoiceVoicemailDetectionToolOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 > = {
+  authorize: import("./toolSafety").VoiceAuthorization;
   completeAfterMarking?: boolean;
   description?: string;
   message?: string;
@@ -344,7 +354,7 @@ export const createVoiceVoicemailDetectionTool = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: VoiceVoicemailDetectionToolOptions<TContext, TSession, TResult> = {},
+  options: VoiceVoicemailDetectionToolOptions<TContext, TSession, TResult>,
 ): VoiceAgentTool<
   TContext,
   TSession,
@@ -364,6 +374,8 @@ export const createVoiceVoicemailDetectionTool = <
     description:
       options.description ??
       "Mark the call as a voicemail when you hear a beep, a 'please leave a message' prompt, or other voicemail cues. Call exactly once per detection.",
+    execution: "side-effect",
+    authorize: options.authorize,
     name: options.name ?? "markVoicemail",
     parameters: {
       additionalProperties: false,
@@ -434,6 +446,7 @@ export type VoiceApiRequestToolOptions<
   TArgs extends VoiceApiRequestToolArgs = VoiceApiRequestToolArgs,
   TResponse = unknown,
 > = {
+  authorize: import("./toolSafety").VoiceAuthorization;
   buildBody?: (input: {
     args: TArgs;
     context: TContext;
@@ -495,6 +508,8 @@ export const createVoiceApiRequestTool = <
     VoiceApiRequestToolResult<TResponse>
   >({
     description: options.description,
+    execution: "side-effect",
+    authorize: options.authorize,
     name: options.name,
     parameters: options.parameters,
     resultToMessage:
@@ -503,7 +518,7 @@ export const createVoiceApiRequestTool = <
         result.ok
           ? `API request ${options.name} succeeded (${String(result.status)}).`
           : `API request ${options.name} failed with status ${String(result.status)}.`),
-    execute: async ({ args, context, session }) => {
+    execute: async ({ args, context, session, signal, idempotencyKey }) => {
       const url = new URL(options.url);
       appendSearchParams(url, options.buildQuery?.({ args, context, session }));
       const baseHeaders = new Headers(options.headers ?? {});
@@ -525,7 +540,12 @@ export const createVoiceApiRequestTool = <
       if (body !== undefined && !baseHeaders.has("content-type")) {
         baseHeaders.set("content-type", "application/json");
       }
+      if (url.protocol !== "https:" || url.username || url.password)
+        throw Error("Voice tool needs HTTPS");
+      if (idempotencyKey) baseHeaders.set("Idempotency-Key", idempotencyKey);
       const request = new Request(url, {
+        redirect: "error",
+        signal,
         body,
         headers: baseHeaders,
         method,

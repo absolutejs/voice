@@ -3221,3 +3221,4 @@ export type {
   VoiceCRMCallLogResult,
 } from "./core/crmCallLogger";
 export * from "./core/types";
+export type { VoiceAuthorization, VoiceExecution } from "./core/toolSafety";

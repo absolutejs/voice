@@ -185,6 +185,7 @@ test("createVoiceGuardrailRuntime wraps tools with input and output checks", asy
   });
   const tool = runtime.wrapTool(
     createVoiceAgentTool({
+      execution: "read-only" as const,
       execute: () => ({
         card: "4111 1111 1111 1111",
       }),

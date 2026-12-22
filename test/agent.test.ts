@@ -32,6 +32,7 @@ const createApi = () =>
 test("createVoiceAgent executes tools and feeds results into the next model pass", async () => {
   const calls: string[] = [];
   const lookupOrder = createVoiceAgentTool({
+    execution: "read-only" as const,
     execute: ({ args }) => {
       calls.push(`lookup:${String(args.orderId)}`);
       return {
@@ -106,6 +107,7 @@ test("createVoiceAgent stops after an endsTurn tool — no second closing", asyn
   let generateCalls = 0;
   const endCall = createVoiceAgentTool({
     endsTurn: true,
+    execution: "read-only" as const,
     execute: () => ({ ended: true }),
     name: "end_call",
     parameters: { properties: {}, type: "object" },
@@ -145,6 +147,7 @@ test("createVoiceAgent blocks a terminal tool before its side effect", async () 
   let policyText: string | undefined;
   const endCall = createVoiceAgentTool({
     endsTurn: true,
+    execution: "read-only" as const,
     execute: () => {
       executeCalls += 1;
 
@@ -252,6 +255,7 @@ test("createVoiceAgent can run tools through reliability runtime retries", async
     }),
     tools: [
       createVoiceAgentTool({
+        execution: "read-only" as const,
         execute: () => {
           attempts += 1;
           if (attempts === 1) {
@@ -294,6 +298,7 @@ test("createVoiceToolRuntime dedupes in-flight idempotent tool executions", asyn
       `${session.id}:${turn.id}:${toolName}`,
   });
   const tool = createVoiceAgentTool({
+    execution: "read-only" as const,
     execute: async () => {
       calls += 1;
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -340,6 +345,7 @@ test("createVoiceToolRuntime can cache completed idempotent tool executions", as
     idempotencyTtlMs: 60_000,
   });
   const tool = createVoiceAgentTool({
+    execution: "read-only" as const,
     execute: () => {
       calls += 1;
       return {
@@ -399,6 +405,7 @@ test("createVoiceAgent records model, tool, and result trace events", async () =
     trace,
     tools: [
       createVoiceAgentTool({
+        execution: "read-only" as const,
         execute: () => ({
           status: "active",
         }),
@@ -457,6 +464,7 @@ test("createVoiceAgent records model and tool audit events", async () => {
     },
     tools: [
       createVoiceAgentTool({
+        execution: "read-only" as const,
         execute: () => ({
           status: "active",
         }),
@@ -702,6 +710,7 @@ test("createVoiceAgentSquad hands a turn to a specialist agent", async () => {
     },
   });
   const billingTool: VoiceAgentTool = createVoiceAgentTool({
+    execution: "read-only" as const,
     execute: () => ({
       balance: "$42.00",
     }),
