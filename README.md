@@ -5437,3 +5437,7 @@ For side effects, including end call, transfer, DTMF, voicemail and HTTP helpers
 Store the encoded result envelope in durable protected storage with save and load. Only return JSON data. The handler receives an idempotencyKey and optional signal. HTTP tools require HTTPS and reject redirects. Run retries only for trusted reads. Trace or formatting failure must never repeat an action. A timeout cannot undo an action already sent. Fence workers, verify the external outcome, then resolve pending ledger entries with evidence. Confirm the verified result or record no effect before issuing a fresh grant.
 
 The MCP bridge accepts a structural SDK client. Scope client policies separately if your underlying client also enforces its own outgoing grant. Lifecycle requests returned by the model are proposals. Apply the same trusted authorization before your host acts on them.
+
+## Development runtime
+
+BVM selects `1.4.5+absolute.2` from `.bun-version`. CI and publishing use the same patched build. Run `bun --version` in the checkout to verify your local selection. Deployments must select their own runtime. For WebSocket credential diagnostics, use a build that reports HTTP status on failed upgrades, such as this pinned build.
