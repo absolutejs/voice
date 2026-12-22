@@ -40,10 +40,23 @@ const TIMEOUT = /timed? ?out|timeout|deadline exceeded/iu;
 const DOWN =
   /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EPIPE|fetch failed|socket hang up|network error|connection (?:closed|reset|refused)|service unavailable/iu;
 
+/* A WebSocket whose upgrade the provider refused says the HTTP status only in
+ * its message: Bun's "Expected 101 status code: 401", the ws library's
+ * "Unexpected server response: 401". */
+const UPGRADE_STATUS =
+  /(?:Expected 101 status code|Unexpected server response):? (\d{3})/u;
+
+const upgradeStatus = (text: string) => {
+  const match = UPGRADE_STATUS.exec(text);
+
+  return match?.[1] === undefined ? undefined : Number(match[1]);
+};
+
 /** The kind of failure the facts describe. */
 export const classifyVoiceFailure = (facts: VoiceFailureFacts) => {
   const text = facts.text ?? "";
-  const { closeCode, status } = facts;
+  const { closeCode } = facts;
+  const status = facts.status ?? upgradeStatus(text);
   // Words beat statuses: providers answer used-up credit with 429 or 403.
   if (ALLOWANCE.test(text)) return "allowance";
   if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN)
