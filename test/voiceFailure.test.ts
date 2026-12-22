@@ -38,6 +38,21 @@ describe("classifyVoiceFailure", () => {
     expect(classifyVoiceFailure({ text: "fetch failed" })).toBe("down");
     expect(classifyVoiceFailure({ text: "something odd" })).toBe("error");
   });
+
+  test("the status of a refused WebSocket upgrade", () => {
+    expect(
+      classifyVoiceFailure({
+        closeCode: 1006,
+        text: "WebSocket connection to 'wss://x/' failed: Expected 101 status code: 401",
+      }),
+    ).toBe("credentials");
+    expect(
+      classifyVoiceFailure({ text: "Unexpected server response: 402" }),
+    ).toBe("allowance");
+    expect(
+      classifyVoiceFailure({ text: "Expected 101 status code: 503" }),
+    ).toBe("down");
+  });
 });
 
 describe("markVoiceFailure", () => {
