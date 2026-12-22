@@ -102,6 +102,12 @@ export {
   runVoiceReconnectContract,
 } from "./core/reconnectContract";
 export type { VoiceFailureHint, VoiceFailureKind } from "./core/healthLog";
+export {
+  classifyVoiceFailure,
+  markVoiceFailure,
+  voiceHttpError,
+  type VoiceFailureFacts,
+} from "./core/failure";
 export type {
   VoiceReconnectProofOptions,
   VoiceReconnectProofReport,

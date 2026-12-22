@@ -2946,6 +2946,13 @@ the errors it raises (`VoiceFailureKind`: `credentials`, `allowance`, `busy`,
 used-up credit (`allowance`) lasts until someone fixes it, so it fails the
 check at once; other failures count in a row as before.
 
+Adapters don't need to classify failures by hand. `markVoiceFailure(error,
+{ status, closeCode, text })` sets `voiceFailure` from the HTTP status, the
+WebSocket close code and the provider's words (a body that says the quota is
+used up is `allowance` even when it comes with a 429), and returns the error.
+`voiceHttpError(provider, response, body)` builds the error for a failed
+response. `classifyVoiceFailure(facts)` returns the kind alone.
+
 ## Voice Assistants
 
 Use `createVoiceAssistant(...)` when you want one product-level surface for a voice agent instead of wiring tools, guardrails, experiments, traces, and ops recipes separately. It returns a standard `onTurn` handler, plus an `ops` object you can pass to `voice(...)`.

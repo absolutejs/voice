@@ -6,6 +6,22 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Add `markVoiceFailure`, `voiceHttpError` and `classifyVoiceFailure`, which tell what a speech provider's failure means from its HTTP status, close code and words, for adapters to mark the errors they raise.",
+					"symbols": [
+						"markVoiceFailure",
+						"voiceHttpError",
+						"classifyVoiceFailure",
+						"VoiceFailureFacts"
+					]
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.1.2"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Speech health judges each provider by name, and a refused key or used-up credit fails at once. Adapters gain an optional `name`; errors may carry `voiceFailure` (`VoiceFailureKind`). An adapter whose `open` throws at once is now recorded like one that rejects.",
 					"symbols": [
 						"VoiceFailureKind",
