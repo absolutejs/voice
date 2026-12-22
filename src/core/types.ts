@@ -285,6 +285,9 @@ export type STTAdapter<
   TOptions extends STTAdapterOpenOptions = STTAdapterOpenOptions,
 > = {
   kind: "stt";
+  /** The provider's name, such as "deepgram". Health judges each provider
+   *  by itself and names it when it fails. */
+  name?: string;
   open: (options: TOptions) => Promise<STTAdapterSession> | STTAdapterSession;
 };
 
@@ -335,6 +338,9 @@ export type TTSAdapter<
   TOptions extends TTSAdapterOpenOptions = TTSAdapterOpenOptions,
 > = {
   kind: "tts";
+  /** The provider's name, such as "deepgram". Health judges each provider
+   *  by itself and names it when it fails. */
+  name?: string;
   open: (options: TOptions) => Promise<TTSAdapterSession> | TTSAdapterSession;
 };
 
@@ -369,6 +375,9 @@ export type RealtimeAdapter<
   TOptions extends RealtimeAdapterOpenOptions = RealtimeAdapterOpenOptions,
 > = {
   kind: "realtime";
+  /** The provider's name, such as "deepgram". Health judges each provider
+   *  by itself and names it when it fails. */
+  name?: string;
   open: (
     options: TOptions,
   ) => Promise<RealtimeAdapterSession> | RealtimeAdapterSession;

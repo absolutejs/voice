@@ -2319,6 +2319,22 @@ export const createVoiceSession = <
     });
   };
 
+  /* The speech provider behind a series, when its adapter names itself, so
+   * health judges each provider by itself. */
+  const speechProvider = (series: VoiceHealthSeries) => {
+    const adapter =
+      series === "speech_output"
+        ? (options.tts ?? options.realtime)
+        : (options.realtime ?? options.stt);
+    const name: unknown =
+      adapter instanceof Object ? Reflect.get(adapter, "name") : undefined;
+
+    const named: Record<string, string> =
+      typeof name === "string" && name ? { provider: name } : {};
+
+    return named;
+  };
+
   const handleError = async (
     event: VoiceErrorEvent,
     series: VoiceHealthSeries = "speech_input",
@@ -2327,7 +2343,10 @@ export const createVoiceSession = <
       series,
       event.recoverable ? "error" : "terminal-error",
       event.error,
-      event.code === undefined ? undefined : { code: event.code },
+      {
+        ...speechProvider(series),
+        ...(event.code === undefined ? {} : { code: event.code }),
+      },
     );
     // An unrecoverable adapter error is terminal. Let failInternal own its one
     // session.error trace, client error message, and route onError callback.
@@ -2392,7 +2411,10 @@ export const createVoiceSession = <
         "speech_input",
         "flapping",
         event.reason ?? "speech recognition stream kept closing",
-        { reconnects: String(sttReconnectCount) },
+        {
+          ...speechProvider("speech_input"),
+          reconnects: String(sttReconnectCount),
+        },
       );
     }
 
@@ -2778,7 +2800,7 @@ export const createVoiceSession = <
 
   const handlePartial = async (transcript: Transcript) => {
     sttDeafConfirmedAt = 0;
-    recordVoiceSuccess("speech_input");
+    recordVoiceSuccess("speech_input", speechProvider("speech_input"));
     // A partial with real text means STT is alive and the caller is getting
     // through — reset the wedged-call deadline (raw audio energy does not, so a
     // deaf stream that produces no transcripts still trips it).
@@ -2919,7 +2941,7 @@ export const createVoiceSession = <
   };
 
   const handleFinal = async (transcript: Transcript) => {
-    recordVoiceSuccess("speech_input");
+    recordVoiceSuccess("speech_input", speechProvider("speech_input"));
     // A real final transcript means STT is healthy again — clear the reconnect
     // flap budget so an earlier benign drop never counts against a later one.
     sttReconnectCount = 0;
@@ -3076,29 +3098,34 @@ export const createVoiceSession = <
       );
     }
 
-    const openedSession = await Promise.resolve(
-      options.realtime
-        ? guardVoiceAdapter(options.realtime, "options.realtime").open({
-            format: options.realtimeInputFormat ?? DEFAULT_REALTIME_FORMAT,
-            languageStrategy: options.languageStrategy,
-            lexicon,
-            modalities: options.modalities,
-            phraseHints,
-            sessionId: options.id,
-          })
-        : guardVoiceAdapter(inputAdapter, "inputAdapter").open({
-            format: DEFAULT_FORMAT,
-            languageStrategy: options.languageStrategy,
-            lexicon,
-            phraseHints,
-            sessionId: options.id,
-          }),
-    ).catch((error: unknown) => {
-      recordVoiceFailure("speech_input", "open-failed", error, {
-        adapter: options.realtime ? "realtime" : "stt",
+    // Opened inside a promise, so an adapter whose open throws at once is
+    // recorded like one that rejects.
+    const openedSession = await Promise.resolve()
+      .then(() =>
+        options.realtime
+          ? guardVoiceAdapter(options.realtime, "options.realtime").open({
+              format: options.realtimeInputFormat ?? DEFAULT_REALTIME_FORMAT,
+              languageStrategy: options.languageStrategy,
+              lexicon,
+              modalities: options.modalities,
+              phraseHints,
+              sessionId: options.id,
+            })
+          : guardVoiceAdapter(inputAdapter, "inputAdapter").open({
+              format: DEFAULT_FORMAT,
+              languageStrategy: options.languageStrategy,
+              lexicon,
+              phraseHints,
+              sessionId: options.id,
+            }),
+      )
+      .catch((error: unknown) => {
+        recordVoiceFailure("speech_input", "open-failed", error, {
+          ...speechProvider("speech_input"),
+          adapter: options.realtime ? "realtime" : "stt",
+        });
+        throw error;
       });
-      throw error;
-    });
     const generation = ++adapterGenerationCounter;
     sttSession = openedSession;
     activeAdapterGeneration = generation;
@@ -3180,20 +3207,27 @@ export const createVoiceSession = <
     }
 
     ttsSessionPromise = (async () => {
-      const openedSession = await Promise.resolve(
-        guardVoiceAdapter(ttsAdapter, "ttsAdapter").open({
-          lexicon,
-          prosody: options.prosody,
-          sessionId: options.id,
-        }),
-      ).catch((error: unknown) => {
-        recordVoiceFailure("speech_output", "open-failed", error);
-        throw error;
-      });
+      const openedSession = await Promise.resolve()
+        .then(() =>
+          guardVoiceAdapter(ttsAdapter, "ttsAdapter").open({
+            lexicon,
+            prosody: options.prosody,
+            sessionId: options.id,
+          }),
+        )
+        .catch((error: unknown) => {
+          recordVoiceFailure(
+            "speech_output",
+            "open-failed",
+            error,
+            speechProvider("speech_output"),
+          );
+          throw error;
+        });
       ttsSession = openedSession;
 
       openedSession.on("audio", ({ chunk, format, receivedAt }) => {
-        recordVoiceSuccess("speech_output");
+        recordVoiceSuccess("speech_output", speechProvider("speech_output"));
         runAudioSerial(async () => {
           if (ttsSession !== openedSession) {
             return;
@@ -3318,7 +3352,12 @@ export const createVoiceSession = <
     const ensure = () => {
       if (!ttsSessionRequest) {
         ttsSessionRequest = ensureTTSSession().catch((error) => {
-          recordVoiceFailure("speech_output", "send-failed", error);
+          recordVoiceFailure(
+            "speech_output",
+            "send-failed",
+            error,
+            speechProvider("speech_output"),
+          );
           logger.warn("voice assistant audio send failed", {
             error: toError(error).message,
             sessionId: options.id,
@@ -4775,6 +4814,7 @@ export const createVoiceSession = <
             "speech_input",
             "deaf",
             `no transcript for ${STT_HEALTH_STALE_MS}ms of continuous speech`,
+            speechProvider("speech_input"),
           );
           if (sttReconnectCount <= MAX_STT_RECONNECTS_IN_FLAP_WINDOW) {
             await appendTrace({

@@ -2936,6 +2936,16 @@ Options: `exclude` drops checks for parts an app doesn't use (for example
 `["voice_telephony"]` in a browser-only app), and `describe` changes any
 check's title, impact, audience, group or summary.
 
+Speech checks judge each provider by itself, so one that keeps failing can't
+hide behind another that works, and the message names it ("Speech recognition
+failed (deepgram): …"); `observed.providers` gives each provider's status. A
+provider is named by its adapter's optional `name`, which every
+`@absolutejs/voice-*` adapter sets. An adapter may also set `voiceFailure` on
+the errors it raises (`VoiceFailureKind`: `credentials`, `allowance`, `busy`,
+`timeout`, `down`, `refused` or `error`). A refused key (`credentials`) or
+used-up credit (`allowance`) lasts until someone fixes it, so it fails the
+check at once; other failures count in a row as before.
+
 ## Voice Assistants
 
 Use `createVoiceAssistant(...)` when you want one product-level surface for a voice agent instead of wiring tools, guardrails, experiments, traces, and ops recipes separately. It returns a standard `onTurn` handler, plus an `ops` object you can pass to `voice(...)`.

@@ -101,6 +101,7 @@ export {
   summarizeVoiceReconnectContractSnapshots,
   runVoiceReconnectContract,
 } from "./core/reconnectContract";
+export type { VoiceFailureHint, VoiceFailureKind } from "./core/healthLog";
 export type {
   VoiceReconnectProofOptions,
   VoiceReconnectProofReport,
