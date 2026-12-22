@@ -5,6 +5,26 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Speech health judges each provider by name, and a refused key or used-up credit fails at once. Adapters gain an optional `name`; errors may carry `voiceFailure` (`VoiceFailureKind`). An adapter whose `open` throws at once is now recorded like one that rejects.",
+					"symbols": [
+						"VoiceFailureKind",
+						"VoiceFailureHint",
+						"createVoiceHealthChecks",
+						"STTAdapter",
+						"TTSAdapter",
+						"RealtimeAdapter",
+						"createVoiceSession",
+						"VoiceHealthEvent"
+					]
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.1.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
 					"migration": {
 						"instruction": "Upgrade the provider packages together. Configure Billing 0.27 with a bounded gateway, consume streams and close sessions inside withSpendRun. Use explicit zero-cost policies only for trusted local or synthetic work.",

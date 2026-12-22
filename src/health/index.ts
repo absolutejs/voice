@@ -25,7 +25,12 @@ import {
   type VoiceHealthSeries,
 } from "../core/healthLog";
 
-export { clearVoiceHealthLog, type VoiceHealthEvent } from "../core/healthLog";
+export {
+  clearVoiceHealthLog,
+  type VoiceFailureHint,
+  type VoiceFailureKind,
+  type VoiceHealthEvent,
+} from "../core/healthLog";
 
 export type VoiceHealthCheckName =
   | "voice_speech_input"
@@ -99,7 +104,17 @@ type SeriesCheck = {
   working: string;
   /** The word for one failure: "error", "call", "write". */
   unit: string;
+  /** The events to judge; default the series' events in the window. */
+  events?: readonly VoiceHealthEvent[];
 };
+
+/* Kinds that last until someone fixes them: a refused key, used-up credit. */
+const LASTING: ReadonlySet<string> = new Set(["allowance", "credentials"]);
+const LASTING_REASON: Record<string, string> = {
+  allowance: "its credit or quota is used up",
+  credentials: "it refuses the app's credentials",
+};
+const RANK: Record<HealthStatus, number> = { fail: 2, pass: 0, warn: 1 };
 
 export const createVoiceHealthChecks = (options: VoiceHealthOptions = {}) => {
   const now = options.now ?? Date.now;
@@ -146,8 +161,14 @@ export const createVoiceHealthChecks = (options: VoiceHealthOptions = {}) => {
 
   /* The shape most voice checks share: fail on `failAfter` failures with no
    * success between, warn on failures that successes still outnumber. */
-  const seriesVerdict = ({ failed, series, unit, working }: SeriesCheck) => {
-    const events = inWindow(series);
+  const seriesVerdict = ({
+    failed,
+    series,
+    unit,
+    working,
+    events: given,
+  }: SeriesCheck) => {
+    const events = given ?? inWindow(series);
     const failures = events.filter((event) => !event.ok);
     const successes = events.filter((event) => event.kind === "success");
     const observed: {
@@ -162,6 +183,13 @@ export const createVoiceHealthChecks = (options: VoiceHealthOptions = {}) => {
       windowMs,
     };
     if (failures.length === 0) return verdict("pass", working, observed);
+    const newest = events.at(events.length - 1);
+    if (newest && !newest.ok && newest.failure && LASTING.has(newest.failure))
+      return verdict(
+        "fail",
+        `${failed}: ${LASTING_REASON[newest.failure]}${lastError(events)}`,
+        observed,
+      );
     if (observed.failuresInRow >= failAfter)
       return verdict(
         "fail",
@@ -176,6 +204,40 @@ export const createVoiceHealthChecks = (options: VoiceHealthOptions = {}) => {
     );
   };
 
+  /* Each speech provider judged by itself, so one that keeps failing can't
+   * hide behind another that works. Adapters that don't name themselves are
+   * judged together. */
+  const providerVerdict = (check: SeriesCheck) => {
+    const groups = Map.groupBy(
+      inWindow(check.series),
+      (event) => event.detail?.provider ?? "",
+    );
+    // Nothing named itself: judge the series as before.
+    if (groups.size === 0 || (groups.size === 1 && groups.has("")))
+      return seriesVerdict(check);
+    const judged = [...groups].map(([provider, events]) => ({
+      name: provider || "unnamed",
+      result: seriesVerdict({ ...check, events }),
+    }));
+    const providers = Object.fromEntries(
+      judged.map(({ name, result }) => [name, result.status]),
+    );
+    const [worst] = judged.toSorted(
+      (left, right) => RANK[right.result.status] - RANK[left.result.status],
+    );
+    if (!worst || worst.result.status === "pass")
+      return verdict("pass", check.working, { providers });
+
+    return verdict(
+      worst.result.status,
+      (worst.result.message ?? check.failed).replace(
+        check.failed,
+        `${check.failed} (${worst.name})`,
+      ),
+      { ...worst.result.observed, providers },
+    );
+  };
+
   add(
     "voice_speech_input",
     {
@@ -186,7 +248,7 @@ export const createVoiceHealthChecks = (options: VoiceHealthOptions = {}) => {
       title: "Voice input",
     },
     () =>
-      seriesVerdict({
+      providerVerdict({
         failed: "Speech recognition failed",
         series: "speech_input",
         unit: "failure",
@@ -204,7 +266,7 @@ export const createVoiceHealthChecks = (options: VoiceHealthOptions = {}) => {
       title: "Spoken replies",
     },
     () =>
-      seriesVerdict({
+      providerVerdict({
         failed: "Speech output failed",
         series: "speech_output",
         unit: "failure",
