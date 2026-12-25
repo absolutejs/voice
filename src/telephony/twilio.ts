@@ -1,3 +1,5 @@
+import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
+import { checkBridge } from "./inbound";
 import { resolveSocketHeaders } from "../core/plugin";
 import { recordVoiceFailure, recordVoiceSuccess } from "../core/healthLog";
 import { escapeHtml } from "../internal/html";
@@ -167,6 +169,7 @@ export type TwilioMediaStreamBridgeOptions<
   VoicePluginConfig<TContext, TSession, TResult>,
   "htmx" | "onTurn" | "path" | "stt"
 > & {
+  synthetic?: true;
   /**
    * Per-turn handler. Receives the committed turn, session, context, and
    * session `api` as a single object. The legacy positional form
@@ -1220,6 +1223,7 @@ export const createTwilioMediaStreamBridge = <
   socket: TwilioMediaStreamSocket,
   options: TwilioMediaStreamBridgeOptions<TContext, TSession, TResult>,
 ): TwilioMediaStreamBridge => {
+  checkBridge(socket, options);
   const runtimePreset = resolveVoiceRuntimePreset(options.preset);
   const turnDetection = resolveTurnDetectionConfig({
     ...runtimePreset.turnDetection,
@@ -1643,8 +1647,15 @@ export const createTwilioVoiceRoutes = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: TwilioVoiceRoutesOptions<TContext, TSession, TResult>,
+  input:
+    | (TwilioVoiceRoutesOptions<TContext, TSession, TResult> & {
+        synthetic: true;
+      })
+    | { inbound: ManagedInbound },
 ) => {
+  if ("inbound" in input) return inboundRoutes(input.inbound, "twilio");
+  if (input.synthetic !== true) throw Error("Inbound Voice authority required");
+  const options = input;
   resolveTwilioPublicOrigin(options.security);
   const streamPath = options.streamPath ?? "/api/voice/twilio/stream";
   const twimlPath = options.twiml?.path ?? "/api/voice/twilio";
@@ -1786,6 +1797,7 @@ export const createTwilioVoiceRoutes = <
     })
     .use(
       createVoiceTelephonyWebhookRoutes({
+        synthetic: true,
         ...(options.webhook ?? {}),
         context: options.context,
         path: webhookPath,

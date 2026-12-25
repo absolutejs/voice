@@ -374,6 +374,7 @@ export const runVoiceTelephonyBenchmarkScenario = async (
       },
     },
     {
+      synthetic: true,
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({
@@ -524,6 +525,7 @@ export const runVoiceTelephonyMediaOperationsSmoke = async (
       },
     },
     {
+      synthetic: true,
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({

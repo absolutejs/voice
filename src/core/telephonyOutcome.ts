@@ -1,3 +1,4 @@
+import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
 import { assertVoiceEvidence } from "../internal/evidence";
 import { Elysia } from "elysia";
 import type {
@@ -1371,7 +1372,7 @@ const defaultIdempotencyKey = (input: {
   }
 };
 
-export const createVoiceTelephonyWebhookHandler =
+const fixtureHandler =
   <
     TContext = unknown,
     TSession extends VoiceSessionRecord = VoiceSessionRecord,
@@ -1523,13 +1524,46 @@ export const createVoiceTelephonyWebhookHandler =
     return webhookDecision;
   };
 
+export function createVoiceTelephonyWebhookHandler(input: {
+  inbound: ManagedInbound;
+}): (input: { request: Request }) => Promise<{ ref: string }>;
+export function createVoiceTelephonyWebhookHandler<
+  C = unknown,
+  S extends VoiceSessionRecord = VoiceSessionRecord,
+  R = unknown,
+>(
+  input: VoiceTelephonyWebhookHandlerOptions<C, S, R> & { synthetic: true },
+): ReturnType<typeof fixtureHandler<C, S, R>>;
+export function createVoiceTelephonyWebhookHandler<
+  C,
+  S extends VoiceSessionRecord,
+  R,
+>(
+  input:
+    | (VoiceTelephonyWebhookHandlerOptions<C, S, R> & { synthetic: true })
+    | { inbound: ManagedInbound },
+) {
+  if ("inbound" in input) {
+    const service = input.inbound;
+    inboundRoutes(service, service.provider, true);
+    return ({ request }: { request: Request }) => service.receive(request);
+  }
+  if (input.synthetic !== true) throw Error("Inbound Voice authority required");
+  return fixtureHandler(input);
+}
 export const createVoiceTelephonyWebhookRoutes = <
   TContext = unknown,
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: VoiceTelephonyWebhookRoutesOptions<TContext, TSession, TResult> = {},
+  options:
+    | (VoiceTelephonyWebhookRoutesOptions<TContext, TSession, TResult> & {
+        synthetic: true;
+      })
+    | { inbound: ManagedInbound },
 ) => {
+  if ("inbound" in options)
+    return inboundRoutes(options.inbound, options.inbound.provider, true);
   const path = options.path ?? "/api/voice/telephony/webhook";
   const handler = createVoiceTelephonyWebhookHandler(options);
 

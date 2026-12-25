@@ -1,0 +1,1165 @@
+import { resolveSocketHeaders } from "../core/plugin";
+import {
+  createHash,
+  createHmac,
+  timingSafeEqual,
+  createPublicKey,
+  verify,
+} from "node:crypto";
+import type { SQL, TransactionSQL } from "bun";
+import { Elysia } from "elysia";
+import { websocket } from "elysia/websocket";
+import type { managedVoiceCampaigns } from "../core/managedCampaigns";
+
+type Carrier = "twilio" | "telnyx" | "plivo";
+type Scope = {
+  tenant: string;
+  provider: Carrier;
+  account: string;
+  call: string;
+  session: string;
+  destination: string;
+};
+export type InboundEvent = Scope & {
+  id: string;
+  kind: "answer" | "callback";
+  body: Record<string, unknown>;
+};
+type Review = {
+  operator: string;
+  reason: string;
+  evidence: string;
+  stopped: true;
+};
+type Result = { evidence: string; xml?: string };
+type EventRow = {
+  ref: string;
+  digest: string;
+  event: InboundEvent;
+  phase: "pending" | "started" | "confirmed" | "excluded";
+  grant?: string;
+  result?: Result;
+  review?: Review;
+};
+export type StreamGrant = Scope & {
+  verified: true;
+  stream: string;
+  grant: string;
+  issued: number;
+  expires: number;
+  deadline: number;
+  maximumMicros: number;
+  reservation: string;
+  campaignProviderId?: string;
+  campaignKey?: string;
+  direction: "inbound" | "outbound";
+};
+type StreamRow = {
+  binding: StreamGrant;
+  digest: string;
+  stage: "live" | "stopping" | "closed";
+  actualMicros?: number;
+  heartbeat: number;
+  stopRequested?: boolean;
+  evidence?: string;
+};
+type State = {
+  migration: { digest: string; review: Review; fences: string[] };
+  events: EventRow[];
+  streams: StreamRow[];
+};
+export interface InboundLedger<T> {
+  transaction<R>(
+    tenant: string,
+    fn: (
+      tx: T,
+      state: State | undefined,
+      save: (state: State) => void,
+    ) => Promise<R>,
+  ): Promise<R>;
+}
+export const inboundVoiceDDL =
+  "CREATE TABLE IF NOT EXISTS voice_inbound_v1(tenant_hash text primary key,rev bigint not null default 0,box text)";
+function check(v: unknown): asserts v {
+  if (!v) throw Error("Inbound Voice blocked");
+}
+const id = (v: unknown): v is string =>
+  typeof v === "string" &&
+  v.length > 0 &&
+  v.length <= 256 &&
+  v.trim() === v &&
+  !/[\x00-\x1f]/.test(v);
+const digest = (v: unknown) =>
+  createHash("sha256").update(JSON.stringify(v)).digest("hex");
+export function postgresInboundLedger(
+  db: SQL,
+  codec: {
+    seal(context: string, raw: string): Promise<string>;
+    open(context: string, box: string): Promise<string>;
+  },
+): InboundLedger<TransactionSQL> {
+  return {
+    async transaction<R>(
+      tenant: string,
+      fn: (
+        tx: TransactionSQL,
+        state: State | undefined,
+        save: (state: State) => void,
+      ) => Promise<R>,
+    ) {
+      const key = digest(["inbound", tenant]);
+      return (await db.begin(async (tx) => {
+        await tx`INSERT INTO voice_inbound_v1(tenant_hash) VALUES (${key}) ON CONFLICT DO NOTHING`;
+        const [row] =
+          await tx`SELECT rev::text,box FROM voice_inbound_v1 WHERE tenant_hash=${key} FOR UPDATE`;
+        const rev = BigInt(row.rev);
+        check(rev === 0n ? row.box === null : !!row.box);
+        const state =
+          rev === 0n
+            ? undefined
+            : (JSON.parse(await codec.open(key + "/" + rev, row.box)) as State);
+        if (rev)
+          check(
+            state?.migration &&
+              Array.isArray(state.events) &&
+              Array.isArray(state.streams),
+          );
+        let next: State | undefined;
+        const result = await fn(tx, state, (s) => {
+          next = s;
+        });
+        if (next) {
+          const ctx = key + "/" + (rev + 1n),
+            raw = JSON.stringify(next);
+          check(Buffer.byteLength(raw) <= 16 * 1024 * 1024);
+          const box = await codec.seal(ctx, raw);
+          check(
+            typeof box === "string" &&
+              box !== raw &&
+              (await codec.open(ctx, box)) === raw,
+          );
+          await tx`UPDATE voice_inbound_v1 SET box=${box},rev=rev+1 WHERE tenant_hash=${key}`;
+        }
+        return result;
+      })) as R;
+    },
+  };
+}
+type Socket = {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+};
+type Handler = {
+  handleMessage(message: string): Promise<void>;
+  close(reason?: string): Promise<void>;
+};
+type Phase =
+  | "adopt"
+  | "receive"
+  | "enqueue"
+  | "start"
+  | "apply"
+  | "inspect"
+  | "confirm"
+  | "review"
+  | "admit"
+  | "media"
+  | "stop"
+  | "reconcile";
+export type InboundVoiceHost<T> = {
+  tenant: string;
+  account: string;
+  provider: Carrier;
+  secret: string;
+  answerURL: string;
+  webhookURL: string;
+  streamURL: string;
+  ledger: InboundLedger<T>;
+  authorize(tx: T, phase: Phase, detail: unknown): Promise<boolean>;
+  resolve(event: {
+    kind: InboundEvent["kind"];
+    body: Record<string, unknown>;
+    call: string;
+  }): Promise<Scope & { id: string }>;
+  approve(
+    tx: T,
+    event: InboundEvent,
+    digest: string,
+  ): Promise<{ grant: string; expires: number }>;
+  apply(
+    event: InboundEvent,
+    digest: string,
+    signal: AbortSignal,
+  ): Promise<Result>;
+  verifyResult(
+    tx: T,
+    event: InboundEvent,
+    digest: string,
+    result: Result,
+  ): Promise<boolean>;
+  review(tx: T, detail: unknown, review: Review): Promise<boolean>;
+  queue?: {
+    protectedJobs?: { durable: boolean };
+    enqueue(input: {
+      kind: "voiceInbound";
+      idempotencyKey: string;
+      payload: { ref: string };
+    }): Promise<unknown>;
+  };
+  verifyUpgrade(input: {
+    headers: Headers;
+    start: Record<string, unknown>;
+    stream: string;
+    call: string;
+  }): Promise<StreamGrant>;
+  verifyPlivoMapping?(g: StreamGrant): Promise<boolean>;
+  verifySpend(tx: T, grant: StreamGrant): Promise<boolean>;
+  live(grant: StreamGrant): boolean;
+  open(
+    grant: StreamGrant,
+    socket: Socket,
+    signal: AbortSignal,
+  ): Promise<Handler>;
+  terminate(grant: StreamGrant, digest: string): Promise<void>;
+  settlement(
+    grant: StreamGrant,
+    digest: string,
+  ): Promise<
+    | {
+        digest: string;
+        reservation: string;
+        evidence: string;
+        actualMicros: number;
+        final: true;
+      }
+    | undefined
+  >;
+  campaigns?: Pick<
+    ReturnType<typeof managedVoiceCampaigns>,
+    "inspect" | "stopCall" | "reconcile"
+  >;
+};
+function same(
+  scope: Scope,
+  tenant: string,
+  account: string,
+  provider: Carrier,
+) {
+  check(
+    scope.tenant === tenant &&
+      scope.account === account &&
+      scope.provider === provider &&
+      id(scope.session) &&
+      id(scope.call) &&
+      /^\+[1-9]\d{6,14}$/.test(scope.destination),
+  );
+}
+async function bounded<T>(p: Promise<T>, ms = 5000) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Voice timeout")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function body(req: Request) {
+  check(Number(req.headers.get("content-length") ?? 0) <= 65536);
+  const reader = req.body?.getReader();
+  check(reader);
+  const b = new Uint8Array(65536);
+  try {
+    return await bounded(
+      (async () => {
+        let n = 0;
+        for (let i = 0; i < 1024; i++) {
+          const r = await reader.read();
+          if (r.done)
+            return new TextDecoder("utf8", { fatal: true }).decode(
+              b.subarray(0, n),
+            );
+          check(n + r.value.length <= b.length);
+          b.set(r.value, n);
+          n += r.value.length;
+        }
+        throw Error("Too many chunks");
+      })(),
+    );
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+function signature(
+  secret: string,
+  algorithm: string,
+  text: string,
+  provided: string,
+) {
+  const expected = createHmac(algorithm, secret).update(text).digest("base64");
+  check(
+    Buffer.byteLength(provided) === expected.length &&
+      timingSafeEqual(Buffer.from(provided), Buffer.from(expected)),
+  );
+}
+async function authenticate(
+  req: Request,
+  url: string,
+  p: Carrier,
+  account: string,
+  secret: string,
+) {
+  check(req.url === url && req.method === "POST");
+  const raw = await body(req),
+    type = req.headers.get("content-type")?.split(";")[0]?.trim();
+  const h = (k: string) => req.headers.get(k) ?? "";
+  if (p === "telnyx") {
+    const ts = h("telnyx-timestamp"),
+      sig = h("telnyx-signature-ed25519");
+    check(
+      type === "application/json" &&
+        /^\d{10}$/.test(ts) &&
+        Math.abs(Date.now() - Number(ts) * 1000) <= 300000 &&
+        /^[a-zA-Z0-9+/]{86}==$/.test(sig),
+    );
+    const key = createPublicKey({
+      key: Buffer.concat([
+        Buffer.from("302a300506032b6570032100", "hex"),
+        Buffer.from(secret, "base64"),
+      ]),
+      format: "der",
+      type: "spki",
+    });
+    check(
+      verify(
+        null,
+        Buffer.from(ts + "|" + raw),
+        key,
+        Buffer.from(sig, "base64"),
+      ),
+    );
+    const data = JSON.parse(raw).data;
+    check(
+      id(data.id) &&
+        id(data.payload.call_control_id) &&
+        data.event_type.startsWith("call."),
+    );
+    return {
+      call: String(data.payload.call_control_id),
+      body: data as Record<string, unknown>,
+      eventId: String(data.id),
+    };
+  }
+  check(
+    type === "application/x-www-form-urlencoded" &&
+      !/%(?![\da-f]{2})/i.test(raw),
+  );
+  const form = new URLSearchParams(raw),
+    names = [...form.keys()].sort();
+  check(
+    names.length <= 128 &&
+      new Set(names).size === names.length &&
+      names.every((k) => /^[a-zA-Z0-9_.-]+$/.test(k)),
+  );
+  const params = names.map((k) => k + form.get(k)).join(""),
+    twilio = p === "twilio";
+  if (twilio) {
+    signature(secret, "sha1", url + params, h("x-twilio-signature"));
+    check(form.get("AccountSid") === account);
+  } else {
+    const nonce = h("x-plivo-signature-v3-nonce");
+    check(/^[a-zA-Z0-9_-]{1,128}$/.test(nonce));
+    signature(
+      secret,
+      "sha256",
+      url + "." + params + "." + nonce,
+      h("x-plivo-signature-v3"),
+    );
+  }
+  const call = form.get(twilio ? "CallSid" : "CallUUID");
+  check(id(call));
+  return {
+    call,
+    body: Object.fromEntries(names.map((k) => [k, form.get(k)])) as Record<
+      string,
+      unknown
+    >,
+    eventId: undefined,
+  };
+}
+const services = new WeakSet<object>();
+export type ManagedInbound = ReturnType<typeof managedVoiceInbound>;
+export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
+  const host = { ...input };
+  const {
+    tenant,
+    account,
+    provider,
+    secret,
+    webhookURL,
+    answerURL,
+    streamURL,
+  } = host;
+  check(
+    id(tenant) &&
+      id(account) &&
+      id(secret) &&
+      ["twilio", "telnyx", "plivo"].includes(provider),
+  );
+  const paths = [webhookURL, answerURL, streamURL].map((value, i) => {
+    const u = new URL(value);
+    check(
+      u.protocol === (i === 2 ? "wss:" : "https:") &&
+        !u.username &&
+        !u.password &&
+        !u.search &&
+        !u.hash &&
+        u.href === value &&
+        /^\/[a-zA-Z0-9_/-]+$/.test(u.pathname),
+    );
+    return u.pathname;
+  });
+  check(
+    new Set(paths).size === 3 &&
+      (!host.queue || host.queue.protectedJobs?.durable === true),
+  );
+  function belongs(e: Scope) {
+    same(e, tenant, account, provider);
+  }
+  async function permit(tx: T, phase: Phase, detail: unknown) {
+    check((await host.authorize(tx, phase, structuredClone(detail))) === true);
+  }
+  async function txn<R>(fn: (tx: T, s: State, save: () => void) => Promise<R>) {
+    try {
+      return await host.ledger.transaction(tenant, async (tx, s, save) => {
+        check(s);
+        return structuredClone(await fn(tx, s, () => save(s)));
+      });
+    } catch {
+      throw Error("Inbound Voice operation unresolved");
+    }
+  }
+  async function review(tx: T, detail: unknown, p: Review) {
+    check(
+      p.stopped === true &&
+        id(p.operator) &&
+        id(p.reason) &&
+        id(p.evidence) &&
+        (await host.review(tx, structuredClone(detail), structuredClone(p))) ===
+          true,
+    );
+  }
+  function find(s: State, ref: string) {
+    const row = s.events.find((e) => e.ref === ref);
+    check(row && row.digest === digest(row.event));
+    belongs(row.event);
+    return row;
+  }
+  function validResult(row: EventRow, result: Result) {
+    check(
+      id(result.evidence) &&
+        Object.keys(result).every((k) => k === "xml" || k === "evidence"),
+    );
+    if (row.event.kind === "answer")
+      check(
+        typeof result.xml === "string" &&
+          result.xml.trim() &&
+          Buffer.byteLength(result.xml) <= 32768,
+      );
+    else check(result.xml === undefined);
+  }
+  async function confirm(ref: string, result: Result, proof?: Review) {
+    return txn(async (tx, s, save) => {
+      const row = find(s, ref);
+      check(row.phase === "started");
+      validResult(row, result);
+      await permit(tx, "confirm", { row, result });
+      if (proof) {
+        await review(tx, { row, result }, proof);
+        row.review = proof;
+      }
+      check(
+        (await host.verifyResult(
+          tx,
+          structuredClone(row.event),
+          row.digest,
+          structuredClone(result),
+        )) === true,
+      );
+      row.phase = "confirmed";
+      row.result = result;
+      save();
+      return result;
+    });
+  }
+  async function apply(ref: string, signal: AbortSignal) {
+    const claim = await txn(async (tx, s, save) => {
+      const row = find(s, ref);
+      await permit(tx, "start", row);
+      if (row.phase === "confirmed") return row;
+      check(row.phase === "pending" && !signal.aborted);
+      const grant = await host.approve(
+        tx,
+        structuredClone(row.event),
+        row.digest,
+      );
+      check(
+        id(grant.grant) &&
+          Number.isSafeInteger(grant.expires) &&
+          grant.expires > Date.now() &&
+          !s.events.some((e) => e.grant === grant.grant),
+      );
+      row.grant = grant.grant;
+      row.phase = "started";
+      save();
+      return { ...row, expires: grant.expires };
+    });
+    if (claim.phase === "confirmed") {
+      check(claim.result);
+      return claim.result;
+    }
+    let response: Promise<Result> | undefined;
+    await txn(async (tx, s) => {
+      const row = find(s, ref);
+      check(row.phase === "started" && row.grant === claim.grant);
+      await permit(tx, "apply", row);
+      check(
+        "expires" in claim &&
+          typeof claim.expires === "number" &&
+          Date.now() < claim.expires &&
+          !signal.aborted,
+      );
+      response = host.apply(structuredClone(row.event), row.digest, signal);
+      void response.catch(() => {});
+    });
+    try {
+      check(response);
+      return await confirm(ref, structuredClone(await response));
+    } catch {
+      throw Error("Review required");
+    }
+  }
+  async function submit(ref: string) {
+    check(host.queue?.protectedJobs?.durable === true);
+    const row = await txn(async (tx, s) => {
+      const r = find(s, ref);
+      check(r.event.kind === "callback");
+      await permit(tx, "enqueue", r);
+      return r;
+    });
+    if (row.phase === "pending")
+      await host.queue.enqueue({
+        kind: "voiceInbound",
+        idempotencyKey: ref,
+        payload: { ref },
+      });
+  }
+  async function receive(
+    req: Request,
+    kind: InboundEvent["kind"] = "callback",
+  ) {
+    try {
+      check(kind === "callback" || kind === "answer");
+      const verified = await authenticate(
+        req,
+        kind === "answer" ? answerURL : webhookURL,
+        provider,
+        account,
+        secret,
+      );
+      const scope = structuredClone(
+        await host.resolve({
+          kind,
+          call: verified.call,
+          body: structuredClone(verified.body),
+        }),
+      );
+      belongs(scope);
+      check(
+        scope.call === verified.call &&
+          id(scope.id) &&
+          (!verified.eventId || verified.eventId === scope.id),
+      );
+      if (verified.body.To !== undefined)
+        check(
+          verified.body.To === scope.destination ||
+            verified.body.To === scope.destination.slice(1),
+        );
+      const event: InboundEvent = {
+        tenant,
+        account,
+        provider,
+        call: scope.call,
+        destination: scope.destination,
+        session: scope.session,
+        id: scope.id,
+        kind,
+        body: verified.body,
+      };
+      const ref = digest([tenant, provider, account, kind, scope.id]),
+        bound = digest(event);
+      const state = await txn(async (tx, s, save) => {
+        await permit(tx, "receive", event);
+        check(!s.migration.fences.includes(digest(scope.id)));
+        const nonce = req.headers.get("x-plivo-signature-v3-nonce");
+        if (provider === "plivo" && nonce)
+          check(!s.migration.fences.includes(digest(nonce)));
+        const old = s.events.find((r) => r.ref === ref);
+        if (old) {
+          check(old.digest === bound);
+          return old.phase;
+        }
+        s.events.push({ ref, digest: bound, phase: "pending", event });
+        save();
+        return "pending";
+      });
+      check(state !== "excluded" && state !== "started");
+      if (kind === "callback" && host.queue) {
+        if (state === "pending") await submit(ref);
+        return { ref };
+      }
+      return { ref, ...(await apply(ref, req.signal)) };
+    } catch {
+      throw Error("Inbound Voice rejected or held");
+    }
+  }
+  const active = new Map<string, () => void>();
+  async function campaign(g: StreamGrant) {
+    if (g.direction === "inbound") {
+      check(!g.campaignKey && !g.campaignProviderId);
+      return;
+    }
+    check(g.direction === "outbound" && id(g.campaignKey) && host.campaigns);
+    const e = await host.campaigns.inspect(g.campaignKey);
+    check(id(g.campaignProviderId));
+    if (provider === "plivo")
+      check((await host.verifyPlivoMapping?.(structuredClone(g))) === true);
+    else check(g.campaignProviderId === g.call);
+    check(
+      e?.stage === "accepted" &&
+        !e.stop &&
+        e.call.tenant === tenant &&
+        e.call.account === account &&
+        e.call.route === provider &&
+        e.call.to === g.destination &&
+        e.receipt?.providerId === g.campaignProviderId &&
+        e.started &&
+        g.deadline <= e.started + e.call.maximumSeconds * 1000 &&
+        g.maximumMicros === e.call.maximumMicros,
+    );
+  }
+  function binding(s: State, key: string) {
+    const r = s.streams.find((r) => r.digest === key);
+    check(r && digest(r.binding) === key);
+    belongs(r.binding);
+    return r;
+  }
+  async function stop(key: string) {
+    const grant = await txn(async (tx, s, save) => {
+      const r = binding(s, key);
+      if (r.stage === "closed" || r.stopRequested) return;
+      await permit(tx, "stop", r);
+      r.stage = "stopping";
+      r.stopRequested = true;
+      save();
+      return r.binding;
+    });
+    active.get(key)?.();
+    if (!grant) return;
+    if (grant.campaignKey) {
+      check(host.campaigns);
+      check(
+        !(
+          await host.campaigns.stopCall(
+            grant.campaignKey,
+            tenant,
+            grant.campaignProviderId!,
+          )
+        ).length,
+      );
+    } else await host.terminate(grant, key);
+  }
+  async function reconcile(key: string) {
+    const row = await txn(async (tx, s) => {
+      const r = binding(s, key);
+      await permit(tx, "reconcile", r);
+      return r;
+    });
+    if (row.stage === "closed") return row.evidence;
+    const g = row.binding;
+    const result = await host.settlement(structuredClone(g), key);
+    if (!result) return;
+    check(
+      result.final === true &&
+        result.digest === key &&
+        result.reservation === g.reservation &&
+        id(result.evidence) &&
+        Number.isSafeInteger(result.actualMicros) &&
+        result.actualMicros >= 0 &&
+        result.actualMicros <= g.maximumMicros,
+    );
+    if (g.campaignKey) {
+      const entry = await host.campaigns?.reconcile(g.campaignKey, tenant);
+      check(
+        entry?.stage === "settled" &&
+          entry.final?.providerId === g.campaignProviderId &&
+          entry.final?.actualMicros === result.actualMicros,
+      );
+    }
+    const evidence = await txn(async (tx, s, save) => {
+      const r = binding(s, key);
+      await permit(tx, "reconcile", { r, result });
+      check(
+        !r.evidence ||
+          (r.evidence === result.evidence &&
+            r.actualMicros === result.actualMicros),
+      );
+      r.stage = "closed";
+      r.evidence = result.evidence;
+      r.actualMicros = result.actualMicros;
+      save();
+      return r.evidence;
+    });
+    active.get(key)?.();
+    return evidence;
+  }
+  async function current(key: string, g: StreamGrant, renew = false) {
+    await campaign(g);
+    await txn(async (tx, s, save) => {
+      const r = binding(s, key);
+      check(r.stage === "live" && Date.now() - r.heartbeat < 5000);
+      if (renew) {
+        r.heartbeat = Date.now();
+        save();
+      }
+      await permit(tx, "media", g);
+      check((await host.verifySpend(tx, structuredClone(g))) === true);
+    });
+    check(Date.now() < g.deadline && host.live(g) === true);
+  }
+  function stream(socket: Socket, headers: Headers) {
+    const abort = new AbortController();
+    let handler: Handler | undefined,
+      g: StreamGrant | undefined,
+      key = "",
+      seq = 0,
+      pending = 0,
+      stamp = -1,
+      connected = false,
+      checking = false,
+      last = 0;
+    let chain = Promise.resolve();
+    const timeout = setTimeout(close, 5000);
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const timer = setInterval(() => {
+      if (g && !checking) {
+        checking = true;
+        bounded(current(key, g, true), 1500)
+          .then(() => {
+            last = Date.now();
+          })
+          .catch(close)
+          .finally(() => {
+            checking = false;
+          });
+      }
+    }, 1000);
+    function close() {
+      if (abort.signal.aborted) return;
+      abort.abort();
+      clearInterval(timer);
+      clearTimeout(timeout);
+      clearTimeout(deadline);
+      if (key) {
+        active.delete(key);
+        void stop(key).catch(() => {});
+      }
+      try {
+        socket.close(4403, "Voice stream ended");
+      } catch {}
+      if (handler)
+        void Promise.resolve()
+          .then(() => handler?.close("closed"))
+          .catch(() => {});
+    }
+    function live() {
+      check(
+        g &&
+          !abort.signal.aborted &&
+          Date.now() < g.deadline &&
+          Date.now() - last < 2500 &&
+          host.live(g) === true,
+      );
+    }
+    async function processFrame(text: string) {
+      check(!abort.signal.aborted);
+      const m = JSON.parse(text);
+      if (m.event === "connected") {
+        check(!connected && !seq);
+        connected = true;
+        return;
+      }
+      const tw = provider === "twilio",
+        tel = provider === "telnyx";
+      const sequence = tel ? m.sequence_number : m.sequenceNumber;
+      check(sequence === seq + 1 || sequence === String(seq + 1));
+      seq++;
+      const a = m.start;
+      const stream = tw
+        ? m.streamSid
+        : tel
+          ? m.stream_id
+          : (m.streamId ?? a?.streamId);
+      check(id(stream));
+      if (!g) {
+        check(m.event === "start" && seq === 1 && a);
+        const call = tw
+          ? a.callSid
+          : tel
+            ? a.call_control_id
+            : (a.callId ?? a.callUuid);
+        check(
+          id(call) &&
+            [a.streamSid, a.stream_id, a.streamId].every(
+              (x) => x === undefined || x === stream,
+            ),
+        );
+        if (tw) {
+          check(a.accountSid === account && a.streamSid === stream);
+          signature(
+            secret,
+            "sha1",
+            streamURL,
+            headers.get("x-twilio-signature") ?? "",
+          );
+        }
+        const f = tel ? a.media_format : a.mediaFormat;
+        check(
+          f &&
+            (f.sample_rate ?? f.sampleRate) === 8000 &&
+            (f.channels ?? 1) === 1 &&
+            ["audio/x-mulaw", "PCMU"].includes(f.encoding),
+        );
+        const grant = Object.freeze(
+          structuredClone(
+            await host.verifyUpgrade({
+              headers: new Headers(headers),
+              start: structuredClone(a),
+              stream,
+              call,
+            }),
+          ),
+        );
+        belongs(grant);
+        check(
+          /^[a-zA-Z0-9_.:-]+$/.test(grant.session) &&
+            grant.verified === true &&
+            grant.stream === stream &&
+            grant.call === call &&
+            id(grant.grant) &&
+            id(grant.reservation) &&
+            [
+              grant.issued,
+              grant.expires,
+              grant.deadline,
+              grant.maximumMicros,
+            ].every(Number.isSafeInteger) &&
+            grant.maximumMicros > 0 &&
+            grant.expires - grant.issued <= 60000 &&
+            grant.deadline - grant.issued <= 3600000,
+        );
+        await campaign(grant);
+        const hash = digest(grant);
+        await txn(async (tx, s, save) => {
+          check(
+            ![grant.grant, stream, call].some((k) =>
+              s.migration.fences.includes(digest(k)),
+            ) &&
+              !s.streams.some(
+                ({ binding: b, stage }) =>
+                  b.grant === grant.grant ||
+                  b.reservation === grant.reservation ||
+                  (b.provider === provider &&
+                    b.account === account &&
+                    (b.stream === stream ||
+                      (stage !== "closed" &&
+                        (b.call === call || b.session === grant.session)))),
+              ),
+          );
+          await permit(tx, "admit", grant);
+          check(
+            (await host.verifySpend(tx, structuredClone(grant))) === true &&
+              host.live(grant) === true &&
+              !abort.signal.aborted &&
+              grant.issued <= Date.now() &&
+              Date.now() < Math.min(grant.expires, grant.deadline),
+          );
+          s.streams.push({
+            binding: grant,
+            digest: hash,
+            heartbeat: Date.now(),
+            stage: "live",
+          });
+          save();
+        });
+        if (abort.signal.aborted) {
+          await stop(hash);
+          return;
+        }
+        g = grant;
+        key = hash;
+        active.set(key, close);
+        deadline = setTimeout(close, Math.max(0, g.deadline - Date.now()));
+        await current(key, g);
+        last = Date.now();
+        live();
+        check(Date.now() < grant.expires);
+        const guarded: Socket = {
+          close,
+          send(data) {
+            try {
+              live();
+              check(
+                typeof data === "string" && Buffer.byteLength(data) <= 65536,
+              );
+              socket.send(data);
+            } catch {
+              close();
+              throw Error("Voice closed");
+            }
+          },
+        };
+        admitted.add(guarded);
+        try {
+          handler = await host.open(g, guarded, abort.signal);
+        } finally {
+          admitted.delete(guarded);
+        }
+        if (abort.signal.aborted) {
+          await handler.close();
+          return;
+        }
+        clearTimeout(timeout);
+        delete a.call_session_id;
+        a.custom_parameters = a.customParameters = { sessionId: g.session };
+        a.extra_headers = a.extraHeaders = "sessionId=" + g.session;
+      } else {
+        check(stream === g.stream);
+        if (m.event === "stop") {
+          close();
+          return;
+        }
+        check(m.event === "media" && m.media?.track === "inbound");
+        const { payload, timestamp } = m.media;
+        check(
+          typeof payload === "string" &&
+            payload.length > 0 &&
+            payload.length <= 10924 &&
+            Buffer.from(payload, "base64").toString("base64") === payload,
+        );
+        check(
+          /^\d{1,12}$/.test(String(timestamp)) && Number(timestamp) > stamp,
+        );
+        stamp = Number(timestamp);
+        await current(key, g);
+        last = Date.now();
+      }
+      live();
+      check(handler);
+      await handler.handleMessage(JSON.stringify(m));
+    }
+    return {
+      close,
+      handleMessage(raw: unknown) {
+        try {
+          const text = typeof raw === "string" ? raw : JSON.stringify(raw);
+          check(
+            !abort.signal.aborted &&
+              typeof text === "string" &&
+              Buffer.byteLength(text) <= 32768 &&
+              pending < 16,
+          );
+          pending++;
+          chain = chain
+            .then(() => bounded(processFrame(text), 5000))
+            .catch(close)
+            .finally(() => {
+              pending--;
+            });
+        } catch {
+          close();
+        }
+        return chain;
+      },
+    };
+  }
+  async function inspect(ref: string) {
+    return txn(async (tx, s) => {
+      const r = find(s, ref);
+      await permit(tx, "inspect", r);
+      return { phase: r.phase, evidence: r.result?.evidence };
+    });
+  }
+  const api = {
+    provider,
+    paths: Object.freeze(paths),
+    receive,
+    stream,
+    inspect,
+    stop,
+    reconcile,
+    submit,
+    async adopt(ids: string[], proof: Review) {
+      const list = structuredClone(ids),
+        p = structuredClone(proof);
+      check(list.every(id) && new Set(list).size === list.length);
+      const inventory = { tenant, ids: list.sort() },
+        hash = digest(inventory);
+      await host.ledger.transaction(tenant, async (tx, s, save) => {
+        check(!s);
+        await permit(tx, "adopt", inventory);
+        await review(tx, { inventory, hash }, p);
+        save({
+          migration: { digest: hash, review: p, fences: list.map(digest) },
+          events: [],
+          streams: [],
+        });
+      });
+    },
+    async resolve(ref: string, result: Result | null, proof: Review) {
+      const p = structuredClone(proof);
+      if (result !== null) return confirm(ref, structuredClone(result), p);
+      await txn(async (tx, s, save) => {
+        const r = find(s, ref);
+        check(r.phase === "started");
+        await permit(tx, "review", r);
+        await review(tx, { row: r, noEffect: true }, p);
+        r.phase = "excluded";
+        r.review = p;
+        save();
+      });
+    },
+    async worker(
+      payload: { ref: string },
+      context: {
+        operation?: { tenant: string; businessKey: string; kind: string };
+        signal: AbortSignal;
+      },
+    ) {
+      const ref = payload.ref,
+        o = context.operation;
+      check(
+        host.queue &&
+          o?.tenant === tenant &&
+          o.kind === "voiceInbound" &&
+          o.businessKey === ref,
+      );
+      await txn(async (tx, s) => {
+        const r = find(s, ref);
+        check(r.event.kind === "callback");
+        await permit(tx, "inspect", r);
+      });
+      await apply(ref, context.signal);
+    },
+    async lookup(ref: string) {
+      const r = await inspect(ref);
+      return r.phase === "confirmed" && r.evidence
+        ? { status: "confirmed" as const, evidence: r.evidence }
+        : { status: "unknown" as const };
+    },
+    async inventory() {
+      return txn(async (tx, s) => {
+        await permit(tx, "inspect", { tenant, provider, account });
+        const owns = (e: Scope) =>
+          e.provider === provider && e.account === account;
+        return {
+          events: s.events
+            .filter((r) => owns(r.event))
+            .map((r) => ({ ref: r.ref, phase: r.phase })),
+          streams: s.streams
+            .filter((r) => owns(r.binding) && r.stage !== "closed")
+            .map((r) => ({ key: r.digest, stage: r.stage, grant: r.binding })),
+        };
+      });
+    },
+    async supervise() {
+      const { streams } = await api.inventory();
+      const unresolved: string[] = [];
+      for (const { key, stage, grant } of streams) {
+        try {
+          if (stage === "live")
+            try {
+              await bounded(current(key, grant));
+            } catch {
+              await stop(key);
+            }
+          if (!(await reconcile(key))) unresolved.push(key);
+        } catch {
+          unresolved.push(key);
+        }
+      }
+      return unresolved;
+    },
+  };
+  services.add(api);
+  return Object.freeze(api);
+}
+const socketKey = (ws: object) =>
+  "raw" in ws && ws.raw && typeof ws.raw === "object" ? ws.raw : ws;
+const admitted = new WeakSet<object>();
+export function checkBridge(socket: object, options: { synthetic?: true }) {
+  check(admitted.delete(socket) || options.synthetic === true);
+}
+export function inboundRoutes(
+  service: ManagedInbound,
+  provider: Carrier,
+  callbackOnly = false,
+) {
+  check(services.has(service) && service.provider === provider);
+  const [hook, answer, stream] = service.paths;
+  const sockets = new WeakMap<object, ReturnType<ManagedInbound["stream"]>>();
+  const app = new Elysia().post(
+    hook!,
+    { parse: "none" },
+    async ({ request }) => {
+      try {
+        return { ref: (await service.receive(request)).ref };
+      } catch {
+        return new Response(null, { status: 403 });
+      }
+    },
+  );
+  if (!callbackOnly)
+    app
+      .post(answer!, { parse: "none" }, async ({ request }) => {
+        try {
+          const r = await service.receive(request, "answer");
+          check("xml" in r && r.xml);
+          return new Response(r.xml, {
+            headers: { "content-type": "application/xml" },
+          });
+        } catch {
+          return new Response(null, { status: 403 });
+        }
+      })
+      .use(websocket())
+      .ws(stream!, {
+        open(ws) {
+          sockets.set(
+            socketKey(ws),
+            service.stream(ws, resolveSocketHeaders(ws)),
+          );
+        },
+        message(ws, raw) {
+          return sockets.get(socketKey(ws))?.handleMessage(raw);
+        },
+        close(ws) {
+          sockets.get(socketKey(ws))?.close();
+          sockets.delete(socketKey(ws));
+        },
+      });
+  return app;
+}

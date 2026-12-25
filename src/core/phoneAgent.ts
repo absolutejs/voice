@@ -1,3 +1,4 @@
+import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
 import { assertVoiceEvidence } from "../internal/evidence";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
@@ -743,8 +744,27 @@ export const createVoicePhoneAgent = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: VoicePhoneAgentRoutesOptions<TContext, TSession, TResult>,
+  input:
+    | (VoicePhoneAgentRoutesOptions<TContext, TSession, TResult> & {
+        synthetic: true;
+      })
+    | { inbound: readonly ManagedInbound[] },
 ): VoicePhoneAgentRoutes => {
+  if ("inbound" in input) {
+    const routes = new Elysia();
+    if (!input.inbound.length) throw Error("Missing authority");
+    const paths = new Set<string>();
+    for (const service of input.inbound) {
+      for (const path of service.paths) {
+        if (paths.has(path)) throw Error("Duplicate route");
+        paths.add(path);
+      }
+      routes.use(inboundRoutes(service, service.provider));
+    }
+    return { routes, carriers: [] };
+  }
+  if (input.synthetic !== true) throw Error("Inbound Voice authority required");
+  const options = input;
   const carrierSummaries = options.carriers.map((carrier) => ({
     name: carrier.name,
     provider: carrier.provider,
@@ -758,13 +778,19 @@ export const createVoicePhoneAgent = <
   for (const carrier of options.carriers) {
     switch (carrier.provider) {
       case "twilio":
-        app.use(createTwilioVoiceRoutes(carrier.options));
+        app.use(
+          createTwilioVoiceRoutes({ ...carrier.options, synthetic: true }),
+        );
         break;
       case "telnyx":
-        app.use(createTelnyxVoiceRoutes(carrier.options));
+        app.use(
+          createTelnyxVoiceRoutes({ ...carrier.options, synthetic: true }),
+        );
         break;
       case "plivo":
-        app.use(createPlivoVoiceRoutes(carrier.options));
+        app.use(
+          createPlivoVoiceRoutes({ ...carrier.options, synthetic: true }),
+        );
         break;
     }
   }

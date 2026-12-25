@@ -1,3 +1,5 @@
+import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
+import { checkBridge } from "./inbound";
 import { escapeHtml } from "../internal/html";
 import { recordVoiceFailure, recordVoiceSuccess } from "../core/healthLog";
 import { Buffer } from "node:buffer";
@@ -533,10 +535,12 @@ export const createPlivoMediaStreamBridge = <
   socket: PlivoMediaStreamSocket,
   options: PlivoMediaStreamBridgeOptions<TContext, TSession, TResult>,
 ): PlivoMediaStreamBridge => {
+  checkBridge(socket, options);
   const bridge = createTwilioMediaStreamBridge(
     createPlivoTwilioSocketAdapter(socket),
     {
       ...options,
+      synthetic: true,
       telephonyMediaCarrier: "plivo",
       onVoiceMessage: options.onVoiceMessage
         ? (input) =>
@@ -610,7 +614,7 @@ const sortedParamsForSignature = (body: unknown) => {
 
   return Object.entries(body as Record<string, unknown>)
     .filter(([, value]) => value !== undefined && value !== null)
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([key, value]) => `${key}${String(value)}`)
     .join("");
 };
@@ -623,7 +627,7 @@ export const signVoicePlivoWebhook = async (input: {
 }) =>
   signHmacSHA256Base64(
     input.authToken,
-    `${input.url}${sortedParamsForSignature(input.body)}.${input.nonce}`,
+    `${input.url}.${sortedParamsForSignature(input.body)}.${input.nonce}`,
   );
 
 const headerList = (value: string | null) =>
@@ -1116,8 +1120,15 @@ export const createPlivoVoiceRoutes = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: PlivoVoiceRoutesOptions<TContext, TSession, TResult> = {},
+  input:
+    | (PlivoVoiceRoutesOptions<TContext, TSession, TResult> & {
+        synthetic: true;
+      })
+    | { inbound: ManagedInbound },
 ) => {
+  if ("inbound" in input) return inboundRoutes(input.inbound, "plivo");
+  if (input.synthetic !== true) throw Error("Inbound Voice authority required");
+  const options = input;
   const streamPath = options.streamPath ?? "/api/voice/plivo/stream";
   const answerPath = options.answer?.path ?? "/api/voice/plivo";
   const webhookPath = options.webhook?.path ?? "/api/voice/plivo/webhook";
@@ -1227,6 +1238,7 @@ export const createPlivoVoiceRoutes = <
     })
     .use(
       createVoiceTelephonyWebhookRoutes({
+        synthetic: true,
         ...(options.webhook ?? {}),
         context: options.context as TContext,
         path: webhookPath,

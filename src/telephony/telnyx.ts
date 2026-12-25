@@ -1,3 +1,5 @@
+import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
+import { checkBridge } from "./inbound";
 import { escapeHtml } from "../internal/html";
 import { recordVoiceFailure, recordVoiceSuccess } from "../core/healthLog";
 import { Buffer } from "node:buffer";
@@ -469,10 +471,12 @@ export const createTelnyxMediaStreamBridge = <
   socket: TelnyxMediaStreamSocket,
   options: TelnyxMediaStreamBridgeOptions<TContext, TSession, TResult>,
 ): TelnyxMediaStreamBridge => {
+  checkBridge(socket, options);
   const bridge = createTwilioMediaStreamBridge(
     createTelnyxTwilioSocketAdapter(socket),
     {
       ...options,
+      synthetic: true,
       telephonyMediaCarrier: "telnyx",
       onVoiceMessage: options.onVoiceMessage
         ? (input) =>
@@ -536,7 +540,7 @@ export const verifyVoiceTelnyxWebhookSignature = async (input: {
   const toleranceSeconds = input.toleranceSeconds ?? 300;
   const timestampNumber = Number(timestamp);
   if (
-    Number.isFinite(timestampNumber) &&
+    !/^\d{10}$/.test(timestamp) ||
     Math.abs(Date.now() / 1_000 - timestampNumber) > toleranceSeconds
   ) {
     return { ok: false, reason: "invalid-signature" };
@@ -1017,8 +1021,15 @@ export const createTelnyxVoiceRoutes = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: TelnyxVoiceRoutesOptions<TContext, TSession, TResult> = {},
+  input:
+    | (TelnyxVoiceRoutesOptions<TContext, TSession, TResult> & {
+        synthetic: true;
+      })
+    | { inbound: ManagedInbound },
 ) => {
+  if ("inbound" in input) return inboundRoutes(input.inbound, "telnyx");
+  if (input.synthetic !== true) throw Error("Inbound Voice authority required");
+  const options = input;
   const streamPath = options.streamPath ?? "/api/voice/telnyx/stream";
   const texmlPath = options.texml?.path ?? "/api/voice/telnyx";
   const webhookPath = options.webhook?.path ?? "/api/voice/telnyx/webhook";
@@ -1128,6 +1139,7 @@ export const createTelnyxVoiceRoutes = <
     })
     .use(
       createVoiceTelephonyWebhookRoutes({
+        synthetic: true,
         ...(options.webhook ?? {}),
         context: options.context as TContext,
         path: webhookPath,

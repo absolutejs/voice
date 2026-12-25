@@ -3232,3 +3232,14 @@ export type {
 export * from "./core/types";
 export type { VoiceAuthorization, VoiceExecution } from "./core/toolSafety";
 export * from "./core/managedCampaigns";
+
+export {
+  managedVoiceInbound,
+  postgresInboundLedger,
+  inboundVoiceDDL,
+  type InboundEvent,
+  type InboundLedger,
+  type InboundVoiceHost,
+  type StreamGrant,
+  type ManagedInbound,
+} from "./telephony/inbound";

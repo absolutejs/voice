@@ -414,6 +414,7 @@ test("createTwilioVoiceResponse emits TwiML with stream parameters", () => {
 test("createTwilioVoiceRoutes exposes TwiML and signed webhook routes together", async () => {
   const decisions: Array<{ action: string; disposition?: string }> = [];
   const routes = createTwilioVoiceRoutes({
+    synthetic: true,
     context: {},
     onComplete: async () => {},
     onTurn: async () => undefined,
@@ -494,6 +495,7 @@ test("createTwilioVoiceRoutes exposes TwiML and signed webhook routes together",
 
 test("createTwilioVoiceRoutes verifies inbound form fields in Twilio case-sensitive order", async () => {
   const routes = createTwilioVoiceRoutes({
+    synthetic: true,
     context: {},
     onComplete: async () => {},
     onTurn: async () => undefined,
@@ -539,6 +541,7 @@ test("createTwilioVoiceRoutes verifies inbound form fields in Twilio case-sensit
 test("createTwilioVoiceRoutes rejects untrusted TwiML ingress", async () => {
   const expectedAccountSid = `AC${"1".repeat(32)}`;
   const routes = createTwilioVoiceRoutes({
+    synthetic: true,
     context: {},
     onComplete: async () => {},
     onTurn: async () => undefined,
@@ -589,6 +592,7 @@ test("createTwilioVoiceRoutes rejects untrusted TwiML ingress", async () => {
 
 test("createTwilioVoiceRoutes exposes carrier setup status", async () => {
   const routes = createTwilioVoiceRoutes({
+    synthetic: true,
     context: {},
     onComplete: async () => {},
     onTurn: async () => undefined,
@@ -650,6 +654,7 @@ test("createTwilioVoiceRoutes exposes carrier setup status", async () => {
 
 test("createTwilioVoiceRoutes exposes a local telephony smoke test", async () => {
   const routes = createTwilioVoiceRoutes({
+    synthetic: true,
     context: {},
     onComplete: async () => {},
     onTurn: async () => undefined,
@@ -749,6 +754,7 @@ test("twilio bridge forwards inbound media to the voice session and streams outb
       },
     },
     {
+      synthetic: true,
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({
@@ -889,6 +895,7 @@ test("twilio bridge can emit a compact call review artifact on close", async () 
       },
     },
     {
+      synthetic: true,
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({

@@ -1099,6 +1099,21 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
         running.delete(token);
       }
     },
+    async stopCall(key: string, tenant: string, providerId: string) {
+      const entry = await run(
+        "cancel",
+        key,
+        { providerId },
+        async ({ s, e, save }) => {
+          check(e && e.receipt?.providerId === providerId);
+          if (active(e)) e.stop = true;
+          save(s);
+          return e;
+        },
+        tenant,
+      );
+      return stopAffected(tenant, [entry]);
+    },
     async cancel(campaign: string) {
       const batch = await run(
         "cancel",
