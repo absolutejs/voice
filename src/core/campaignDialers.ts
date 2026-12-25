@@ -47,7 +47,8 @@ export type VoiceTwilioCampaignDialerOptions = {
   answerUrl: VoiceCampaignURLResolver;
   apiBaseUrl?: string;
   authToken: string;
-  fetch?: VoiceCampaignDialerFetch;
+  synthetic: true;
+  fetch: VoiceCampaignDialerFetch;
   from: string;
   machineDetection?: string;
   metadata?: VoiceCampaignDialerMetadata;
@@ -61,7 +62,8 @@ export type VoiceTelnyxCampaignDialerOptions = {
   apiKey: string;
   clientState?: VoiceCampaignDialerMetadata;
   connectionId: string;
-  fetch?: VoiceCampaignDialerFetch;
+  synthetic: true;
+  fetch: VoiceCampaignDialerFetch;
   from: string;
   webhookUrl?: VoiceCampaignURLResolver;
   webhookUrlMethod?: "GET" | "POST";
@@ -75,7 +77,8 @@ export type VoicePlivoCampaignDialerOptions = {
   authToken: string;
   callbackMethod?: "GET" | "POST";
   callbackUrl?: VoiceCampaignURLResolver;
-  fetch?: VoiceCampaignDialerFetch;
+  synthetic: true;
+  fetch: VoiceCampaignDialerFetch;
   from: string;
   metadata?: VoiceCampaignDialerMetadata;
 };
@@ -143,10 +146,17 @@ export type VoiceCampaignDialerProofAssertionReport = {
   totalProviders: number;
 };
 
-const resolveFetch = (fetcher?: VoiceCampaignDialerFetch) => {
-  const activeFetch = fetcher ?? globalThis.fetch;
-  if (!activeFetch) {
-    throw new Error("Campaign dialer requires fetch or globalThis.fetch.");
+const resolveFetch = (options: {
+  synthetic: true;
+  fetch: VoiceCampaignDialerFetch;
+}) => {
+  const activeFetch = options.fetch;
+  if (
+    options.synthetic !== true ||
+    typeof activeFetch !== "function" ||
+    activeFetch === globalThis.fetch
+  ) {
+    throw Error("Offline campaign fixture transport required");
   }
 
   return activeFetch;
@@ -252,7 +262,7 @@ const formBody = (values: Record<string, unknown>) => {
 export const createVoicePlivoCampaignDialer =
   (options: VoicePlivoCampaignDialerOptions): VoiceCampaignDialer =>
   async (input) => {
-    const fetcher = resolveFetch(options.fetch);
+    const fetcher = resolveFetch(options);
     const metadata = await resolveMetadata(options.metadata, {
       ...input,
       provider: "plivo",
@@ -302,7 +312,7 @@ export const createVoicePlivoCampaignDialer =
 export const createVoiceTelnyxCampaignDialer =
   (options: VoiceTelnyxCampaignDialerOptions): VoiceCampaignDialer =>
   async (input) => {
-    const fetcher = resolveFetch(options.fetch);
+    const fetcher = resolveFetch(options);
     const metadata = await resolveMetadata(options.clientState, {
       ...input,
       provider: "telnyx",
@@ -354,7 +364,7 @@ export const createVoiceTelnyxCampaignDialer =
 export const createVoiceTwilioCampaignDialer =
   (options: VoiceTwilioCampaignDialerOptions): VoiceCampaignDialer =>
   async (input) => {
-    const fetcher = resolveFetch(options.fetch);
+    const fetcher = resolveFetch(options);
     const metadata = await resolveMetadata(options.metadata, {
       ...input,
       provider: "twilio",
@@ -460,6 +470,7 @@ const createProofDialer = (input: {
 
   if (input.provider === "twilio") {
     return createVoiceTwilioCampaignDialer({
+      synthetic: true,
       accountSid: "AC_dry_run",
       answerUrl: joinUrlPath(input.baseUrl, "/api/twilio/voice"),
       apiBaseUrl: "https://twilio.dry-run.absolutejs.local",
@@ -473,6 +484,7 @@ const createProofDialer = (input: {
 
   if (input.provider === "telnyx") {
     return createVoiceTelnyxCampaignDialer({
+      synthetic: true,
       apiBaseUrl: "https://telnyx.dry-run.absolutejs.local",
       apiKey: "dry-run-token",
       connectionId: "dry-run-connection",
@@ -483,6 +495,7 @@ const createProofDialer = (input: {
   }
 
   return createVoicePlivoCampaignDialer({
+    synthetic: true,
     answerUrl: joinUrlPath(input.baseUrl, "/api/plivo/voice"),
     apiBaseUrl: "https://plivo.dry-run.absolutejs.local",
     authId: "dry-run-auth-id",
@@ -501,6 +514,7 @@ const runCampaignDialerProofForProvider = async (input: {
 }): Promise<VoiceCampaignDialerProofProviderResult> => {
   const carrierRequests: VoiceCampaignDialerProofCarrierRequest[] = [];
   const runtime: VoiceCampaignRuntime = createVoiceCampaign({
+    synthetic: true,
     dialer: createProofDialer({
       baseUrl: input.baseUrl,
       from: input.from,

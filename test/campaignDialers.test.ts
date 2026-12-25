@@ -50,6 +50,7 @@ test("createVoiceTwilioCampaignDialer posts Calls API form with campaign metadat
   let requestUrl = "";
   let requestInit: RequestInit | undefined;
   const dialer = createVoiceTwilioCampaignDialer({
+    synthetic: true,
     accountSid: "AC123",
     answerUrl: "https://voice.example.com/twilio/voice",
     authToken: "secret",
@@ -92,6 +93,7 @@ test("createVoiceTelnyxCampaignDialer posts call control JSON with client state 
   let requestUrl = "";
   let requestInit: RequestInit | undefined;
   const dialer = createVoiceTelnyxCampaignDialer({
+    synthetic: true,
     apiKey: "telnyx-key",
     connectionId: "conn-1",
     fetch: async (url, init) => {
@@ -129,6 +131,7 @@ test("createVoicePlivoCampaignDialer posts Call API form with callback metadata"
   let requestUrl = "";
   let requestInit: RequestInit | undefined;
   const dialer = createVoicePlivoCampaignDialer({
+    synthetic: true,
     answerUrl: "https://voice.example.com/plivo/answer",
     authId: "plivo-id",
     authToken: "plivo-secret",
