@@ -8,6 +8,7 @@ export type {
 } from "./reactiveSource";
 export {
   createVoiceConnection,
+  authorizeVoiceSocket,
   VoiceReconnectRejectedError,
 } from "./connection";
 export {

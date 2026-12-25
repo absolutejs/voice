@@ -488,7 +488,7 @@ export const createVoiceSQLiteRuntimeStorage = <
   TAuditDelivery extends VoiceAuditSinkDeliveryRecord =
     VoiceAuditSinkDeliveryRecord,
 >(
-  options: VoiceSQLiteStoreOptions,
+  options: VoiceSQLiteStoreOptions & { synthetic: true },
 ): VoiceSQLiteRuntimeStorage<
   TSession,
   TReview,
@@ -500,6 +500,8 @@ export const createVoiceSQLiteRuntimeStorage = <
   TAudit,
   TAuditDelivery
 > => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
   const database = openVoiceSQLiteDatabase(options.path);
 
   return {
@@ -580,15 +582,19 @@ export const createVoiceSQLiteRuntimeStorage = <
 export const createVoiceSQLiteSessionStore = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
 >(
-  options: VoiceSQLiteStoreOptions,
-): VoiceSessionStore<TSession> =>
-  createSQLiteSessionStoreWithDatabase(
+  options: VoiceSQLiteStoreOptions & { synthetic: true },
+): VoiceSessionStore<TSession> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
+  return createSQLiteSessionStoreWithDatabase(
     openVoiceSQLiteDatabase(options.path),
     resolveTableName({
       fallback: "sessions",
       options,
     }),
   );
+};
+
 export const createVoiceSQLiteTaskStore = <
   TTask extends StoredVoiceOpsTask = StoredVoiceOpsTask,
 >(

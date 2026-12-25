@@ -543,7 +543,7 @@ export const createVoicePostgresRuntimeStorage = <
   TAuditDelivery extends VoiceAuditSinkDeliveryRecord =
     VoiceAuditSinkDeliveryRecord,
 >(
-  options: VoicePostgresStoreOptions,
+  options: VoicePostgresStoreOptions & { synthetic: true },
 ): VoicePostgresRuntimeStorage<
   TSession,
   TReview,
@@ -555,6 +555,8 @@ export const createVoicePostgresRuntimeStorage = <
   TAudit,
   TAuditDelivery
 > => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
   const client = createVoicePostgresClient(options);
 
   return {
@@ -584,12 +586,16 @@ export const createVoicePostgresRuntimeStorage = <
 export const createVoicePostgresSessionStore = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
 >(
-  options: VoicePostgresStoreOptions,
-): VoiceSessionStore<TSession> =>
-  createPostgresSessionStoreWithClient(
+  options: VoicePostgresStoreOptions & { synthetic: true },
+): VoiceSessionStore<TSession> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
+  return createPostgresSessionStoreWithClient(
     createVoicePostgresClient(options),
     options,
   );
+};
+
 export const createVoicePostgresTaskStore = <
   TTask extends StoredVoiceOpsTask = StoredVoiceOpsTask,
 >(

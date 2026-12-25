@@ -106,6 +106,7 @@ test("voice session runs configured handoff adapters for transfer lifecycle acti
   const trace = createVoiceMemoryTraceEventStore();
   const socket = createMockSocket();
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     handoff: {
       adapters: [
@@ -138,7 +139,7 @@ test("voice session runs configured handoff adapters for transfer lifecycle acti
       onTurn: async () => {},
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: createFakeAdapter(),
     sttLifecycle: "continuous",
     trace,
@@ -204,6 +205,7 @@ test("voice session queues failed handoffs and worker retries delivery", async (
   const trace = createVoiceMemoryTraceEventStore();
   const socket = createMockSocket();
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     handoff: {
       adapters: [adapter],
@@ -221,7 +223,7 @@ test("voice session queues failed handoffs and worker retries delivery", async (
       onTurn: async () => {},
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: createFakeAdapter(),
     sttLifecycle: "continuous",
     trace,

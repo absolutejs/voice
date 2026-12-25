@@ -838,7 +838,7 @@ export const createVoiceFileRuntimeStorage = <
     StoredVoiceIncidentBundleArtifact,
   TMemory extends VoiceAssistantMemoryRecord = VoiceAssistantMemoryRecord,
 >(
-  options: VoiceFileStoreOptions,
+  options: VoiceFileStoreOptions & { synthetic: true },
 ): VoiceFileRuntimeStorage<
   TSession,
   TReview,
@@ -851,61 +851,67 @@ export const createVoiceFileRuntimeStorage = <
   TAuditDelivery,
   TIncident,
   TMemory
-> => ({
-  audit: createVoiceFileAuditEventStore<TAudit>({
-    ...options,
-    directory: join(options.directory, "audit"),
-  }),
-  auditDeliveries: createVoiceFileAuditSinkDeliveryStore<TAuditDelivery>({
-    ...options,
-    directory: join(options.directory, "audit-deliveries"),
-  }),
-  campaigns: createVoiceFileCampaignStore({
-    ...options,
-    directory: join(options.directory, "campaigns"),
-  }),
-  events: createVoiceFileIntegrationEventStore<TEvent>({
-    ...options,
-    directory: join(options.directory, "events"),
-  }),
-  externalObjects: createVoiceFileExternalObjectMapStore<TMapping>({
-    ...options,
-    directory: join(options.directory, "external-objects"),
-  }),
-  incidentBundles: createVoiceFileIncidentBundleStore<TIncident>({
-    ...options,
-    directory: join(options.directory, "incident-bundles"),
-  }),
-  memories: createVoiceFileAssistantMemoryStore<TMemory>({
-    ...options,
-    directory: join(options.directory, "memories"),
-  }),
-  reviews: createVoiceFileReviewStore<TReview>({
-    ...options,
-    directory: join(options.directory, "reviews"),
-  }),
-  session: createVoiceFileSessionStore<TSession>({
-    ...options,
-    directory: join(options.directory, "sessions"),
-  }),
-  tasks: createVoiceFileTaskStore<TTask>({
-    ...options,
-    directory: join(options.directory, "tasks"),
-  }),
-  traceDeliveries: createVoiceFileTraceSinkDeliveryStore<TTraceDelivery>({
-    ...options,
-    directory: join(options.directory, "trace-deliveries"),
-  }),
-  traces: createVoiceFileTraceEventStore<TTrace>({
-    ...options,
-    directory: join(options.directory, "traces"),
-  }),
-});
+> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+  return {
+    audit: createVoiceFileAuditEventStore<TAudit>({
+      ...options,
+      directory: join(options.directory, "audit"),
+    }),
+    auditDeliveries: createVoiceFileAuditSinkDeliveryStore<TAuditDelivery>({
+      ...options,
+      directory: join(options.directory, "audit-deliveries"),
+    }),
+    campaigns: createVoiceFileCampaignStore({
+      ...options,
+      directory: join(options.directory, "campaigns"),
+    }),
+    events: createVoiceFileIntegrationEventStore<TEvent>({
+      ...options,
+      directory: join(options.directory, "events"),
+    }),
+    externalObjects: createVoiceFileExternalObjectMapStore<TMapping>({
+      ...options,
+      directory: join(options.directory, "external-objects"),
+    }),
+    incidentBundles: createVoiceFileIncidentBundleStore<TIncident>({
+      ...options,
+      directory: join(options.directory, "incident-bundles"),
+    }),
+    memories: createVoiceFileAssistantMemoryStore<TMemory>({
+      ...options,
+      directory: join(options.directory, "memories"),
+    }),
+    reviews: createVoiceFileReviewStore<TReview>({
+      ...options,
+      directory: join(options.directory, "reviews"),
+    }),
+    session: createVoiceFileSessionStore<TSession>({
+      ...options,
+      directory: join(options.directory, "sessions"),
+    }),
+    tasks: createVoiceFileTaskStore<TTask>({
+      ...options,
+      directory: join(options.directory, "tasks"),
+    }),
+    traceDeliveries: createVoiceFileTraceSinkDeliveryStore<TTraceDelivery>({
+      ...options,
+      directory: join(options.directory, "trace-deliveries"),
+    }),
+    traces: createVoiceFileTraceEventStore<TTrace>({
+      ...options,
+      directory: join(options.directory, "traces"),
+    }),
+  };
+};
+
 export const createVoiceFileSessionStore = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
 >(
-  options: VoiceFileStoreOptions,
+  options: VoiceFileStoreOptions & { synthetic: true },
 ): VoiceSessionStore<TSession> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
   const get = async (id: string) => {
     const path = resolveFilePath(options.directory, id);
 

@@ -70,6 +70,7 @@ test("recordings preserve elapsed silence between assistant chunks", async () =>
     }),
   };
   const session = createVoiceSession({
+    synthetic: true,
     context: undefined,
     greeting: "Hello",
     id: "recording-timeline-test",
@@ -85,7 +86,7 @@ test("recordings preserve elapsed silence between assistant chunks", async () =>
       onTurn: () => Promise.resolve(),
     },
     socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt,
     sttLifecycle: "continuous",
     trace: traces,

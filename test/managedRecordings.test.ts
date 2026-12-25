@@ -282,6 +282,7 @@ for (const scenario of ["normal", "revoke", "deny", "limit", "drift"])
         }),
       };
       const session = createVoiceSession({
+        synthetic: true,
         context: undefined,
         greeting: "Hello",
         id: s.session,
@@ -296,7 +297,7 @@ for (const scenario of ["normal", "revoke", "deny", "limit", "drift"])
           onTurn: () => Promise.resolve(),
         },
         socket,
-        store: createVoiceMemoryStore(),
+        store: createVoiceMemoryStore({ synthetic: true }),
         stt,
         sttLifecycle: "continuous",
         trace: traces,

@@ -3,7 +3,11 @@ import { createVoiceSessionRecord, toVoiceSessionSummary } from "./store";
 
 export const createVoiceMemoryStore = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
->(): VoiceSessionStore<TSession> => {
+>(options: {
+  synthetic: true;
+}): VoiceSessionStore<TSession> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
   const sessions = new Map<string, TSession>();
 
   const get = async (id: string) => sessions.get(id);

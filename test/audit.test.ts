@@ -145,14 +145,17 @@ test("file runtime storage persists audit events", async () => {
   const directory = await mkdtemp(join(tmpdir(), "voice-audit-"));
 
   try {
-    const first = createVoiceFileRuntimeStorage({ directory });
+    const first = createVoiceFileRuntimeStorage({ synthetic: true, directory });
     const event = await recordVoiceProviderAuditEvent({
       kind: "tts",
       outcome: "success",
       provider: "elevenlabs",
       store: first.audit,
     });
-    const second = createVoiceFileRuntimeStorage({ directory });
+    const second = createVoiceFileRuntimeStorage({
+      synthetic: true,
+      directory,
+    });
 
     expect(await second.audit.get(event.id)).toMatchObject({
       id: event.id,

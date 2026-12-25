@@ -18,7 +18,7 @@ test("Twilio streams verify the upgrade request before opening a voice session",
       publicOrigin: "https://voice.example.test",
     },
     streamPath,
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     context: {},
     stt: {
       kind: "stt",

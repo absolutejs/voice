@@ -1,0 +1,387 @@
+import { test, expect } from "bun:test";
+import { SQL } from "bun";
+import {
+  browserVoiceDDL,
+  managedBrowserVoice,
+  postgresBrowserVoiceLedger,
+  type BrowserVoiceHost,
+  type BrowserVoiceScope,
+  voice,
+  createVoiceLiveMonitorRoutes,
+  createVoiceSession,
+} from "../src";
+import { providerBudgetPostgresSchemaSql } from "@absolutejs/billing/provider-budget";
+const pg = process.env.RECORD_TEST_URL ? test : test.skip;
+const origin = "https://voice.test";
+const proof = {
+  operator: "operator",
+  reason: "review",
+  evidence: "audit",
+  stopped: true as const,
+};
+test("unguarded legacy entry points require fixtures", () => {
+  expect(() => voice({} as never)).toThrow();
+  expect(() => createVoiceSession({} as never)).toThrow();
+  expect(() => createVoiceLiveMonitorRoutes({} as never)).toThrow();
+});
+async function fixture() {
+  const db = new SQL(process.env.RECORD_TEST_URL!);
+  await db.unsafe(browserVoiceDDL + ";" + providerBudgetPostgresSchemaSql());
+  const tenant = crypto.randomUUID();
+  await db`INSERT INTO billing_provider.policies VALUES (${tenant},'today',10,1000)`;
+  const key = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const ledger = postgresBrowserVoiceLedger(db, {
+    async seal(c, text) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      return Buffer.concat([
+        iv,
+        Buffer.from(
+          await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv, additionalData: Buffer.from(c) },
+            key,
+            Buffer.from(text),
+          ),
+        ),
+      ]).toString("base64");
+    },
+    async open(c, box) {
+      const b = Buffer.from(box, "base64");
+      return Buffer.from(
+        await crypto.subtle.decrypt(
+          {
+            name: "AES-GCM",
+            iv: b.subarray(0, 12),
+            additionalData: Buffer.from(c),
+          },
+          key,
+          b.subarray(12),
+        ),
+      ).toString();
+    },
+  });
+  const scope = {
+    tenant,
+    actor: "speaker",
+    account: "account",
+    device: "device",
+    revision: "one",
+    session: "same",
+  };
+  const state = {
+    allowed: true,
+    stopped: true,
+    verify: true,
+    frames: 0,
+    turns: 0,
+    closed: 0,
+    opens: 0,
+    controls: 0,
+    events: new Map<string, Function>(),
+  };
+  const host: BrowserVoiceHost<import("bun").TransactionSQL> = {
+    origin,
+    path: "/voice",
+    ledger,
+    async identify(headers, session) {
+      return {
+        ...scope,
+        tenant: headers.get("tenant") ?? tenant,
+        actor: headers.get("actor") ?? scope.actor,
+        session,
+      };
+    },
+    async authorize(t, who, phase, detail) {
+      return phase === "close" || phase === "inspect" || state.allowed;
+    },
+    async approve(t, who) {
+      return {
+        cost:
+          who.tenant === tenant
+            ? {
+                kind: "paid",
+                budget: tenant,
+                period: "today",
+                maximumMicros: 100,
+                enforced: true,
+              }
+            : { kind: "local", maximumMicros: 0 },
+        deadline: Date.now() + 120000,
+      };
+    },
+    live() {
+      return state.allowed;
+    },
+    async providers() {
+      return {
+        stt: {
+          kind: "stt",
+          open() {
+            state.opens++;
+            return {
+              on(event, fn) {
+                state.events.set(event, fn);
+                return () => {};
+              },
+              async close() {},
+              async send() {
+                state.frames++;
+              },
+            };
+          },
+        },
+      };
+    },
+    async turnKey() {
+      return "business";
+    },
+    async turn() {
+      state.turns++;
+      return {
+        evidence: "provider",
+        result: { assistantText: "protected answer" },
+      };
+    },
+    async verify(t, b, r) {
+      if (r.kind !== "turn") state.controls++;
+      return state.verify;
+    },
+    async stopped() {
+      return state.stopped;
+    },
+    async statement(b) {
+      return {
+        reservation: b.reservation,
+        allCharges: true,
+        final: true,
+        actualMicros: 3,
+        evidence: "statement",
+      };
+    },
+    async review() {
+      return true;
+    },
+  };
+  const api = managedBrowserVoice(host);
+  async function grant(
+    mode: "speaker" | "audio" | "control" | "transcript" = "speaker",
+    opts: Record<string, string> = {},
+  ) {
+    const headers = new Headers({ origin, ...opts });
+    const res = await api.issue(
+      new Request(origin + "/voice/grant", { method: "POST", headers }),
+      "same",
+      mode,
+    );
+    const cookie = res.headers.get("set-cookie")!;
+    expect(cookie).toContain("HttpOnly; Secure; SameSite=Strict");
+    headers.set("cookie", cookie.split(";")[0]!);
+    return headers;
+  }
+  const messages: unknown[] = [];
+  const socket = {
+    send(data: unknown) {
+      messages.push(data);
+    },
+    close() {
+      state.closed++;
+    },
+  };
+  const connect = async () => {
+    const c = api.open(await grant(), "same", socket);
+    await c.ready;
+    return c;
+  };
+  async function say(c: Awaited<ReturnType<typeof connect>>) {
+    await state.events.get("final")!({
+      receivedAt: Date.now(),
+      transcript: { id: "transcript", text: "hello", isFinal: true },
+      type: "final",
+    });
+    await c.receive({ type: "end_turn" });
+  }
+  return { db, api, scope, host, grant, state, socket, connect, say, messages };
+}
+pg(
+  "one holder across replicas, same ID isolated by tenant, live revocation fences audio",
+  async () => {
+    const { api, scope, db, state, socket, host, grant } = await fixture();
+    try {
+      await expect(
+        grant("speaker", { origin: "https://other.test" }),
+      ).rejects.toThrow();
+      const h = await grant();
+      const a = api.open(h, "same", socket);
+      await a.ready;
+      await expect(
+        managedBrowserVoice(host).open(h, "same", socket).ready,
+      ).rejects.toThrow();
+      await expect(grant("speaker", { actor: "other" })).rejects.toThrow();
+      const b = api.open(
+        await grant("speaker", { tenant: "another" }),
+        "same",
+        socket,
+      );
+      await b.ready;
+      await a.receive(new Uint8Array(320));
+      await b.receive(new Uint8Array(320));
+      expect(state.frames).toBe(2);
+      state.allowed = false;
+      await a.receive(new Uint8Array(320));
+      expect(state.frames).toBe(2);
+      await b.close();
+      expect((await api.inspect(scope)).active).toBeUndefined();
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg("unknown turn blocks reconnect and settlement until reviewed", async () => {
+  const { api, scope, db, state, grant, connect, say } = await fixture();
+  try {
+    const c = await connect();
+    state.verify = false;
+    await say(c);
+    await c.close();
+    expect(state.turns).toBe(1);
+    await expect(grant()).rejects.toThrow();
+    await expect(api.settle(scope)).rejects.toThrow();
+    const prior = await api.inspect(scope);
+    expect(prior.unresolved.length).toBe(1);
+    state.verify = true;
+    await api.recover(scope, prior.digest, proof, [
+      { ...prior.unresolved[0]!, noEffect: true, evidence: "reviewed" },
+    ]);
+    const next = await connect();
+    await next.close();
+    expect(state.turns).toBe(1);
+    await api.settle(scope);
+    expect(
+      (
+        await db`SELECT actual FROM billing_provider.requests WHERE scope=${scope.tenant}`
+      )[0].actual.toString(),
+    ).toBe("3");
+  } finally {
+    await db.close();
+  }
+});
+pg(
+  "committed history resumes without replay, monitor scopes and duplicate controls",
+  async () => {
+    const { db, api, state, grant, connect, say, messages } = await fixture();
+    try {
+      const c = await connect();
+      const audio: unknown[] = [],
+        socket = {
+          send(v: unknown) {
+            audio.push(v);
+          },
+          close() {},
+        };
+      const observer = api.open(
+        await grant("audio", { actor: "viewer" }),
+        "same",
+        socket,
+        "audio",
+      );
+      await observer.ready;
+      const control = api.open(
+        await grant("control", { actor: "operator" }),
+        "same",
+        socket,
+        "control",
+      );
+      await control.ready;
+      await control.receive({ type: "pause", requestId: "command" });
+      await control.receive({ type: "pause", requestId: "command" });
+      expect(state.controls).toBe(1);
+      await control.receive({ type: "resume", requestId: "resume" });
+      await c.receive(new Uint8Array(320));
+      await say(c);
+      await c.close();
+      await observer.close();
+      await control.close();
+      expect(audio.length).toBeGreaterThan(0);
+      expect(JSON.stringify(audio)).not.toContain("hello");
+      messages.length = 0;
+      const resumed = await connect();
+      expect(JSON.stringify(messages)).toContain("hello");
+      expect(state.turns).toBe(1);
+      await resumed.close();
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg("migration tombstones and reviewed abandoned holder", async () => {
+  const { db, api, state, scope, grant, connect } = await fixture();
+  try {
+    await api.adopt({ ...scope, session: "blocked" }, null, ["old"], proof);
+    await expect(
+      api.issue(
+        new Request(origin, { method: "POST", headers: { origin } }),
+        "blocked",
+      ),
+    ).rejects.toThrow();
+    const c = await connect();
+    state.stopped = false;
+    await c.close();
+    await expect(grant()).rejects.toThrow();
+    const inventory = await api.inspect(scope);
+    await expect(
+      api.recover(scope, inventory.digest, proof, []),
+    ).rejects.toThrow();
+    state.stopped = true;
+    await api.recover(scope, inventory.digest, proof, []);
+    await expect(grant("speaker", { actor: "enemy" })).rejects.toThrow();
+  } finally {
+    await db.close();
+  }
+});
+pg(
+  "loopback route reads upgrade context and refuses a reused cookie",
+  async () => {
+    const { db, api, state } = await fixture();
+    const app = voice({ browser: api }).use(
+      createVoiceLiveMonitorRoutes({ browser: api }),
+    );
+    app.listen({ hostname: "127.0.0.1", port: 0 });
+    try {
+      const host = "127.0.0.1:" + app.server!.port;
+      const r = await fetch("http://" + host + "/voice/grant?sessionId=same", {
+        method: "POST",
+        headers: { origin },
+      });
+      expect(r.status).toBe(204);
+      const headers = {
+        origin,
+        cookie: r.headers.get("set-cookie")!.split(";")[0]!,
+      };
+      const ws = new WebSocket("ws://" + host + "/voice?sessionId=same", {
+        headers,
+      });
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(Error("upgrade"));
+      });
+      ws.send(new Uint8Array(320));
+      for (let i = 0; i < 100 && !state.frames; i++) await Bun.sleep(10);
+      expect(state.frames).toBe(1);
+      const second = new WebSocket("ws://" + host + "/voice?sessionId=same", {
+        headers,
+      });
+      await new Promise<void>((resolve) => {
+        second.onclose = () => resolve();
+      });
+      expect(ws.readyState).toBe(1);
+      ws.close();
+      await Bun.sleep(100);
+    } finally {
+      await app.stop(true);
+      await db.close();
+    }
+  },
+);

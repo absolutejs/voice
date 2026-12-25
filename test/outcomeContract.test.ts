@@ -121,7 +121,7 @@ test("runVoiceOutcomeContractSuite verifies persisted business artifacts", async
 });
 
 test("createVoiceOutcomeContractRoutes reports missing artifacts", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const session = await store.getOrCreate("session-completed");
   session.status = "completed";
   await store.set(session.id, session);

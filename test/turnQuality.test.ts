@@ -100,7 +100,7 @@ test("summarizeVoiceTurnQuality reports fallback correction and confidence warni
 });
 
 test("createVoiceTurnQualityRoutes reads recent sessions from a store", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const session = await store.getOrCreate("session-route-quality");
   session.turns.push({
     committedAt: Date.now(),

@@ -67,7 +67,7 @@ const createDrizzleTestDb = async () => {
 
 test("createVoiceDrizzleRuntimeStorage persists sessions across store reads", async () => {
   const db = await createDrizzleTestDb();
-  const storage = createVoiceDrizzleRuntimeStorage({ db });
+  const storage = createVoiceDrizzleRuntimeStorage({ synthetic: true, db });
 
   const session = await storage.session.getOrCreate("session-1");
   session.lastActivityAt = 1234;
@@ -84,7 +84,7 @@ test("createVoiceDrizzleRuntimeStorage persists sessions across store reads", as
 
 test("createVoiceDrizzleRuntimeStorage sorts reviews and tasks newest first", async () => {
   const db = await createDrizzleTestDb();
-  const storage = createVoiceDrizzleRuntimeStorage({ db });
+  const storage = createVoiceDrizzleRuntimeStorage({ synthetic: true, db });
 
   await storage.reviews.set(
     "review-1",
@@ -139,7 +139,7 @@ test("createVoiceDrizzleRuntimeStorage sorts reviews and tasks newest first", as
 
 test("createVoiceDrizzleRuntimeStorage sorts events and removes records", async () => {
   const db = await createDrizzleTestDb();
-  const storage = createVoiceDrizzleRuntimeStorage({ db });
+  const storage = createVoiceDrizzleRuntimeStorage({ synthetic: true, db });
 
   await storage.events.set(
     "event-1",
@@ -171,7 +171,7 @@ test("createVoiceDrizzleRuntimeStorage sorts events and removes records", async 
 
 test("createVoiceDrizzleRuntimeStorage finds external object mappings", async () => {
   const db = await createDrizzleTestDb();
-  const storage = createVoiceDrizzleRuntimeStorage({ db });
+  const storage = createVoiceDrizzleRuntimeStorage({ synthetic: true, db });
 
   const mapping = createStoredVoiceExternalObjectMap({
     at: 100,
@@ -193,7 +193,7 @@ test("createVoiceDrizzleRuntimeStorage finds external object mappings", async ()
 
 test("createVoiceDrizzleRuntimeStorage appends and filters trace + audit events", async () => {
   const db = await createDrizzleTestDb();
-  const storage = createVoiceDrizzleRuntimeStorage({ db });
+  const storage = createVoiceDrizzleRuntimeStorage({ synthetic: true, db });
 
   const trace = await storage.traces.append({
     at: 100,
@@ -222,7 +222,7 @@ test("createVoiceDrizzleRuntimeStorage appends and filters trace + audit events"
 
 test("trace reads restore the canonical database id for historical payloads", async () => {
   const db = await createDrizzleTestDb();
-  const storage = createVoiceDrizzleRuntimeStorage({ db });
+  const storage = createVoiceDrizzleRuntimeStorage({ synthetic: true, db });
 
   await db.insert(voiceTracesTable).values({
     id: "database-trace-id",

@@ -179,7 +179,7 @@ test("Telnyx media bridge adapts provider websocket events to the voice session"
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({ assistantText: "Copy that." }),
-      session: createVoiceMemoryStore(),
+      session: createVoiceMemoryStore({ synthetic: true }),
       stt: createFakeSTTAdapter(receivedAudio),
       tts: createFakeTTSAdapter(),
       turnDetection: {
@@ -241,7 +241,7 @@ test("Plivo media bridge sends playAudio and checkpoint events for outbound voic
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({ assistantText: "Copy that." }),
-      session: createVoiceMemoryStore(),
+      session: createVoiceMemoryStore({ synthetic: true }),
       stt: createFakeSTTAdapter(receivedAudio),
       tts: createFakeTTSAdapter(),
       turnDetection: {

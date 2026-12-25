@@ -380,7 +380,7 @@ export const runVoiceTelephonyBenchmarkScenario = async (
       onTurn: async () => ({
         assistantText: "Copy that.",
       }),
-      session: createVoiceMemoryStore(),
+      session: createVoiceMemoryStore({ synthetic: true }),
       stt: createFakeSTTAdapter(receivedAudio, scenario.sttDelayMs ?? 0),
       tts: createFakeTTSAdapter(
         scenario.ttsChunkCount ?? 2,
@@ -531,7 +531,7 @@ export const runVoiceTelephonyMediaOperationsSmoke = async (
       onTurn: async () => ({
         assistantText: "Confirmed. Two way carrier media is visible.",
       }),
-      session: createVoiceMemoryStore(),
+      session: createVoiceMemoryStore({ synthetic: true }),
       stt: createFakeSTTAdapter(receivedAudio, 0),
       trace,
       tts: createFakeTTSAdapter(1, 0),

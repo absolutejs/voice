@@ -363,7 +363,7 @@ export const runVoiceSessionBenchmarkScenario = async (
     trace?: boolean;
   } = {},
 ): Promise<VoiceSessionBenchmarkScenarioResult> => {
-  const store = createVoiceMemoryStore<VoiceSessionRecord>();
+  const store = createVoiceMemoryStore<VoiceSessionRecord>({ synthetic: true });
   const committedTurns: Array<{
     quality?: VoiceTranscriptQuality;
     text: string;

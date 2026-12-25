@@ -394,10 +394,11 @@ const createMockSocket = () => {
 const createSpeechChunk = (sample: number) => new Int16Array(160).fill(sample);
 
 test("setPlaybackRate sends a clamped live client control", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-playback-rate",
     logger: {},
@@ -431,11 +432,12 @@ test("committing a healthy turn resets the STT-deaf watchdog window", async () =
   let now = 10_000;
   Date.now = () => now;
   try {
-    const store = createVoiceMemoryStore();
+    const store = createVoiceMemoryStore({ synthetic: true });
     const trace = createVoiceMemoryTraceEventStore();
     const adapter = createFakeAdapter();
     const socket = createMockSocket();
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       id: "session-stt-health-turn-reset",
       logger: {},
@@ -484,11 +486,12 @@ test("STT health reconnect traces are explicitly recoverable", async () => {
   let now = 10_000;
   Date.now = () => now;
   try {
-    const store = createVoiceMemoryStore();
+    const store = createVoiceMemoryStore({ synthetic: true });
     const trace = createVoiceMemoryTraceEventStore();
     const adapter = createFakeAdapter();
     const socket = createMockSocket();
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       id: "session-stt-health-recoverable",
       logger: {},
@@ -528,13 +531,14 @@ test("STT health reconnect traces are explicitly recoverable", async () => {
 });
 
 test("unrecoverable STT errors emit one terminal trace and one client error", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const routeErrors: Error[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-terminal-stt-error",
     logger: {},
@@ -591,13 +595,14 @@ test("unrecoverable STT errors emit one terminal trace and one client error", as
 });
 
 test("late failures cannot rewrite a completed session as failed", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const routeErrors: Error[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-late-error-after-complete",
     logger: {},
@@ -653,12 +658,13 @@ test("late failures cannot rewrite a completed session as failed", async () => {
 });
 
 test("voice session stores initial session metadata before onSession", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   let metadata: Record<string, unknown> | undefined;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-initial-metadata",
     reconnect: {
@@ -701,12 +707,13 @@ test("voice session stores initial session metadata before onSession", async () 
 });
 
 test("voice session commits a turn after silence and only once", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-silence-commit",
     logger: {},
@@ -757,13 +764,14 @@ test("voice session commits a turn after silence and only once", async () => {
 });
 
 test("low semantic confidence uses the full adaptive silence ceiling", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
   let evaluateCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-semantic-veto",
     logger: {},
@@ -828,13 +836,14 @@ test("low semantic confidence uses the full adaptive silence ceiling", async () 
 });
 
 test("voice session records trace events for lifecycle, transcripts, turns, assistant replies, and cost", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     costTelemetry: {
       primaryPassCostUnit: 2,
@@ -947,12 +956,13 @@ test("voice session records trace events for lifecycle, transcripts, turns, assi
 });
 
 test("voice session ignores duplicate end-of-turn signals for the same turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-endofturn-duplicate",
     logger: {},
@@ -1004,12 +1014,13 @@ test("voice session ignores duplicate end-of-turn signals for the same turn", as
 });
 
 test("voice session streams assistant audio chunks when a tts adapter is configured", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-tts-stream",
     logger: {},
@@ -1073,7 +1084,7 @@ test("voice session streams assistant audio chunks when a tts adapter is configu
 });
 
 test("voice session streams onTextDelta replies to TTS in sentence chunks", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
@@ -1089,6 +1100,7 @@ test("voice session streams onTextDelta replies to TTS in sentence chunks", asyn
   const fullText = deltas.join("");
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-tts-stream-chunks",
     logger: {},
@@ -1159,11 +1171,12 @@ test("voice session streams onTextDelta replies to TTS in sentence chunks", asyn
 });
 
 test("voice session can use a realtime adapter for input transcripts and assistant audio", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const realtime = createFakeRealtimeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-realtime-stream",
     logger: {},
@@ -1232,12 +1245,13 @@ test("voice session can use a realtime adapter for input transcripts and assista
 });
 
 test("voice session prewarms the tts adapter on connect", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-tts-prewarm",
     logger: {},
@@ -1268,7 +1282,7 @@ test("voice session prewarms the tts adapter on connect", async () => {
 });
 
 test("voice session reconnect resume does not replay committed turns", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const firstSocket = createMockSocket();
   const secondSocket = createMockSocket();
@@ -1276,6 +1290,7 @@ test("voice session reconnect resume does not replay committed turns", async () 
   let onSessionCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-reconnect",
     logger: {},
@@ -1351,12 +1366,13 @@ test("voice session reconnect resume does not replay committed turns", async () 
 
 test("voice session dedupes committed turns across handler instances", async () => {
   const adapter = createFakeAdapter();
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const firstSocket = createMockSocket();
   const secondSocket = createMockSocket();
   const turnTexts: string[] = [];
 
   const firstSession = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-cross-node-dedupe",
     logger: {},
@@ -1403,6 +1419,7 @@ test("voice session dedupes committed turns across handler instances", async () 
   });
 
   const secondSession = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-cross-node-dedupe",
     logger: {},
@@ -1453,12 +1470,13 @@ test("voice session dedupes committed turns across handler instances", async () 
 });
 
 test("voice session waits for transcript stability before silence commit", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stability-commit",
     logger: {},
@@ -1517,12 +1535,13 @@ test("voice session waits for transcript stability before silence commit", async
 });
 
 test("voice session waits for transcript stability before committing vendor end-of-turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-vendor-stability-commit",
     logger: {},
@@ -1582,12 +1601,13 @@ test("voice session waits for transcript stability before committing vendor end-
 });
 
 test("voice session extends vendor end-of-turn grace for pstn-like turn detection", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-vendor-pstn-grace",
     logger: {},
@@ -1651,6 +1671,7 @@ test("voice session uses fallback STT for empty-turn recovery", async () => {
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-empty",
     logger: {},
@@ -1666,7 +1687,7 @@ test("voice session uses fallback STT for empty-turn recovery", async () => {
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -1719,6 +1740,7 @@ test("voice session prefers fallback transcript on low-confidence candidate", as
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-confidence",
     logger: {},
@@ -1734,7 +1756,7 @@ test("voice session prefers fallback transcript on low-confidence candidate", as
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -1796,6 +1818,7 @@ test("voice session falls back for one risky word hidden by a high turn average"
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-word-confidence",
     logger: {},
@@ -1814,7 +1837,7 @@ test("voice session falls back for one risky word hidden by a high turn average"
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -1893,6 +1916,7 @@ test("voice session risk policy can route a high-value turn to fallback", async 
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-risk-policy",
     logger: {},
@@ -1908,7 +1932,7 @@ test("voice session risk policy can route a high-value turn to fallback", async 
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -1967,12 +1991,13 @@ test("voice session risk policy can route a high-value turn to fallback", async 
 });
 
 test("voice session stores primary-turn quality metrics", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-primary-quality",
     logger: {},
@@ -2049,6 +2074,7 @@ test("voice session stores fallback quality metadata when fallback is selected",
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-quality-selected",
     logger: {},
@@ -2068,7 +2094,7 @@ test("voice session stores fallback quality metadata when fallback is selected",
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -2143,6 +2169,7 @@ test("voice session waits for delayed fallback transcripts when fallback trigger
   const completed = withDeferred<void>();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-delayed-final",
     logger: {},
@@ -2161,7 +2188,7 @@ test("voice session waits for delayed fallback transcripts when fallback trigger
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -2221,6 +2248,7 @@ test("voice session prefers materially higher-confidence fallback when word coun
   const completed = withDeferred<void>();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-confidence-wins",
     logger: {},
@@ -2238,7 +2266,7 @@ test("voice session prefers materially higher-confidence fallback when word coun
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -2299,6 +2327,7 @@ test("voice session stores primary quality when fallback is configured but not s
   const completed = withDeferred<void>();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-fallback-not-selected",
     logger: {},
@@ -2317,7 +2346,7 @@ test("voice session stores primary quality when fallback is configured but not s
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -2375,6 +2404,7 @@ test("voice session passes phrase hints and lexicon to primary and fallback adap
   ];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-phrase-hints",
     lexicon,
@@ -2390,7 +2420,7 @@ test("voice session passes phrase hints and lexicon to primary and fallback adap
       onTurn: async () => {},
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: primaryAdapter.adapter,
     sttFallback: {
       adapter: fallbackAdapter.adapter,
@@ -2449,6 +2479,7 @@ test("voice session applies committed-turn correction hook and stores diagnostic
   const completed = withDeferred<void>();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: { locale: "en-US" },
     id: "session-correct-turn",
     lexicon,
@@ -2487,7 +2518,7 @@ test("voice session applies committed-turn correction hook and stores diagnostic
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: adapter.adapter,
     turnDetection: {
       silenceMs: 20,
@@ -2525,6 +2556,7 @@ test("voice session emits per-turn cost telemetry and stores cost diagnostics", 
   let estimatedCostUnits = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     costTelemetry: {
       fallbackPassCostUnit: 1.5,
@@ -2554,7 +2586,7 @@ test("voice session emits per-turn cost telemetry and stores cost diagnostics", 
       },
     },
     socket: socket.socket,
-    store: createVoiceMemoryStore(),
+    store: createVoiceMemoryStore({ synthetic: true }),
     stt: adapter.adapter,
     turnDetection: {
       silenceMs: 20,
@@ -2582,12 +2614,13 @@ test("voice session emits per-turn cost telemetry and stores cost diagnostics", 
 });
 
 test("voice session preserves the best partial when later partials shrink", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-preserve-best-partial",
     logger: {},
@@ -2640,12 +2673,13 @@ test("voice session preserves the best partial when later partials shrink", asyn
 });
 
 test("voice session combines timed final and partial fragments in one turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-combine-fragments",
     logger: {},
@@ -2702,11 +2736,12 @@ test("voice session combines timed final and partial fragments in one turn", asy
 });
 
 test("voice session conditions audio before sending it to the adapter", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     audioConditioning: {
       enabled: true,
       maxGain: 4,
@@ -2762,12 +2797,13 @@ test("voice session conditions audio before sending it to the adapter", async ()
 });
 
 test("voice session can reopen the adapter after each committed turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-turn-scoped-stt",
     logger: {},
@@ -2827,12 +2863,13 @@ test("voice session can reopen the adapter after each committed turn", async () 
 });
 
 test("voice session ignores stale adapter events after a turn-scoped reopen", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-ignore-stale-adapter-events",
     logger: {},
@@ -2901,13 +2938,14 @@ test("voice session ignores stale adapter events after a turn-scoped reopen", as
 });
 
 test("voice session emits call lifecycle hooks for transfer and call end", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const lifecycleEvents: string[] = [];
   let onCompleteCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-call-lifecycle-transfer",
     logger: {},
@@ -2966,7 +3004,7 @@ test("voice session emits call lifecycle hooks for transfer and call end", async
 });
 
 test("voice session supports voicemail and no-answer lifecycle outcomes", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const voicemailSocket = createMockSocket();
   const noAnswerSocket = createMockSocket();
@@ -2974,6 +3012,7 @@ test("voice session supports voicemail and no-answer lifecycle outcomes", async 
   const noAnswerEvents: string[] = [];
 
   const voicemailSession = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-call-lifecycle-voicemail",
     logger: {},
@@ -3032,6 +3071,7 @@ test("voice session supports voicemail and no-answer lifecycle outcomes", async 
   expect(voicemailEvents).toEqual(["voicemail", "end:voicemail"]);
 
   const noAnswerSession = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-call-lifecycle-no-answer",
     logger: {},
@@ -3070,12 +3110,13 @@ test("voice session supports voicemail and no-answer lifecycle outcomes", async 
 });
 
 test("voice session executes lifecycle actions returned from onTurn results", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const events: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-onturn-transfer-action",
     logger: {},
@@ -3139,7 +3180,7 @@ test("voice session executes lifecycle actions returned from onTurn results", as
 });
 
 test("voice session captures user + assistant audio to recording store on close", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
@@ -3147,6 +3188,7 @@ test("voice session captures user + assistant audio to recording store on close"
   const recordingStore = createVoiceMemoryRecordingStore({ synthetic: true });
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-recording",
     logger: {},
@@ -3219,12 +3261,13 @@ test("voice session captures user + assistant audio to recording store on close"
 });
 
 test("voice session closes with silence-timeout disposition when no activity within callSilenceTimeoutMs", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     callSilenceTimeoutMs: 40,
     context: {},
     id: "session-silence",
@@ -3263,12 +3306,13 @@ test("voice session closes with silence-timeout disposition when no activity wit
 });
 
 test("voice session marks voicemail via AMD detector when caller monologues without a turn commit", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     amd: createMonologueAMDDetector({
       intervalMs: 20,
       minMonologueMs: 40,
@@ -3309,12 +3353,13 @@ test("voice session marks voicemail via AMD detector when caller monologues with
 });
 
 test("voice session fires TTS cancel when user speech is detected during agent playback", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter({ supportsCancel: true });
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-barge-in",
     logger: {},
@@ -3375,7 +3420,7 @@ test("voice session fires TTS cancel when user speech is detected during agent p
 });
 
 test("voice session emits cost.ready trace event with TTS, STT, telephony breakdown on close", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
@@ -3383,6 +3428,7 @@ test("voice session emits cost.ready trace event with TTS, STT, telephony breakd
   const accountant = createVoiceCostAccountant({ sessionId: "session-cost" });
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     costAccountant: accountant,
     costTelephony: { provider: "twilio" },
@@ -3444,11 +3490,12 @@ test("voice session emits cost.ready trace event with TTS, STT, telephony breakd
 });
 
 test("voice session attaches user media to the next committed turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-attach",
     logger: {},
@@ -3500,11 +3547,12 @@ test("voice session attaches user media to the next committed turn", async () =>
 });
 
 test("voice session redacts PII out of transcripts before they enter the session record", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-redact",
     logger: {},
@@ -3551,12 +3599,13 @@ test("voice session redacts PII out of transcripts before they enter the session
 });
 
 test("voice session commits a turn immediately when semantic detector signals end-of-turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const turnTexts: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-semantic",
     logger: {},
@@ -3605,13 +3654,14 @@ test("voice session commits a turn immediately when semantic detector signals en
 });
 
 test("voice session runs the noise suppressor before sending audio to STT", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   let processCalls = 0;
   let closeCalls = 0;
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-noise-suppressor",
     noiseSuppressor: {
@@ -3663,12 +3713,13 @@ test("voice session runs the noise suppressor before sending audio to STT", asyn
 });
 
 test("voice session falls back to raw audio when the suppressor throws", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const warnings: string[] = [];
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-noise-suppressor-fallback",
     logger: {
@@ -3711,12 +3762,13 @@ test("voice session falls back to raw audio when the suppressor throws", async (
 });
 
 test("voice session greeting function receives the session", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     greeting: ({ session: current }) => `Hello ${current.id}`,
     id: "session-greeting-fn",
@@ -3753,7 +3805,7 @@ test("voice session greeting function receives the session", async () => {
 test("voice session resumes from the persistent store after a restart without re-greeting", async () => {
   // The persistent store is the durable layer that SURVIVES the simulated
   // restart; each "process" gets its own fresh in-memory hot store on top.
-  const persistent = createVoiceMemoryStore();
+  const persistent = createVoiceMemoryStore({ synthetic: true });
   const greeting = "Welcome — tell me about your work.";
 
   const buildSession = (memory: ReturnType<typeof createVoiceMemoryStore>) => {
@@ -3761,11 +3813,13 @@ test("voice session resumes from the persistent store after a restart without re
     const tts = createFakeTTSAdapter();
     const socket = createMockSocket();
     const store = createVoiceWriteBehindStore({
+      synthetic: true,
       flushDebounceMs: 10,
       memory,
       persistent,
     });
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       greeting,
       id: "session-resume",
@@ -3791,7 +3845,7 @@ test("voice session resumes from the persistent store after a restart without re
   };
 
   // Process 1: greet, then the caller answers one turn.
-  const first = buildSession(createVoiceMemoryStore());
+  const first = buildSession(createVoiceMemoryStore({ synthetic: true }));
   await first.session.connect(first.socket.socket);
   await Bun.sleep(20);
   expect(
@@ -3817,7 +3871,7 @@ test("voice session resumes from the persistent store after a restart without re
 
   // Process 2: brand-new hot store (memory wiped), same persistent layer. The
   // client reconnects with the SAME id.
-  const second = buildSession(createVoiceMemoryStore());
+  const second = buildSession(createVoiceMemoryStore({ synthetic: true }));
   await second.session.connect(second.socket.socket);
   await Bun.sleep(20);
 
@@ -3837,7 +3891,7 @@ test("voice session resumes from the persistent store after a restart without re
 });
 
 test("voice session speaks the resume re-orientation and fires onResume after a restart with turns", async () => {
-  const persistent = createVoiceMemoryStore();
+  const persistent = createVoiceMemoryStore({ synthetic: true });
   const greeting = "Welcome — tell me about your work.";
   const resumeGreeting = "Sorry, you cut out there — please go on.";
   const onResumeIds: string[] = [];
@@ -3847,11 +3901,13 @@ test("voice session speaks the resume re-orientation and fires onResume after a 
     const tts = createFakeTTSAdapter();
     const socket = createMockSocket();
     const store = createVoiceWriteBehindStore({
+      synthetic: true,
       flushDebounceMs: 10,
       memory,
       persistent,
     });
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       greeting,
       id: "session-resume-line",
@@ -3883,7 +3939,7 @@ test("voice session speaks the resume re-orientation and fires onResume after a 
     return { adapter, session, socket, store };
   };
 
-  const first = build(createVoiceMemoryStore());
+  const first = build(createVoiceMemoryStore({ synthetic: true }));
   await first.session.connect(first.socket.socket);
   await Bun.sleep(20);
   await first.adapter.emitCurrent("final", {
@@ -3896,7 +3952,7 @@ test("voice session speaks the resume re-orientation and fires onResume after a 
   await Bun.sleep(60);
   await first.store.flush();
 
-  const second = build(createVoiceMemoryStore());
+  const second = build(createVoiceMemoryStore({ synthetic: true }));
   await second.session.connect(second.socket.socket);
   await Bun.sleep(20);
 
@@ -3913,7 +3969,7 @@ test("voice session speaks the resume re-orientation and fires onResume after a 
 });
 
 test("voice session does not replay its greeting when a restart lands before the first turn", async () => {
-  const persistent = createVoiceMemoryStore();
+  const persistent = createVoiceMemoryStore({ synthetic: true });
   const greeting = "Welcome — tell me about your work.";
   const resumeGreeting = "Sorry, you cut out — go on.";
 
@@ -3922,11 +3978,13 @@ test("voice session does not replay its greeting when a restart lands before the
     const tts = createFakeTTSAdapter();
     const socket = createMockSocket();
     const store = createVoiceWriteBehindStore({
+      synthetic: true,
       flushDebounceMs: 10,
       memory,
       persistent,
     });
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       greeting,
       id: "session-resume-pregreet",
@@ -3953,7 +4011,7 @@ test("voice session does not replay its greeting when a restart lands before the
   };
 
   // Process 1: greet, but the caller never answers — no committed turn.
-  const first = build(createVoiceMemoryStore());
+  const first = build(createVoiceMemoryStore({ synthetic: true }));
   await first.session.connect(first.socket.socket);
   await Bun.sleep(20);
   await first.store.flush();
@@ -3961,7 +4019,7 @@ test("voice session does not replay its greeting when a restart lands before the
   // Process 2: restart landed before the first turn (turns === 0). The initial
   // greeting was already claimed durably, so a reconnect stays silent instead
   // of replaying either the full introduction or the post-turn resume line.
-  const second = build(createVoiceMemoryStore());
+  const second = build(createVoiceMemoryStore({ synthetic: true }));
   await second.session.connect(second.socket.socket);
   await Bun.sleep(20);
 
@@ -3974,12 +4032,13 @@ test("voice session does not replay its greeting when a restart lands before the
 });
 
 test("voice session plays a backchannel cue during a long caller turn when enabled", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     backchannel: {
       cueIntervalMs: 20,
       cues: ["mm-hm"],
@@ -4021,12 +4080,13 @@ test("voice session plays a backchannel cue during a long caller turn when enabl
 });
 
 test("voice session plays no backchannel cue when disabled", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-backchannel-off",
     reconnect: {
@@ -4121,7 +4181,7 @@ const createDelayedStreamingTTSAdapter = (input: {
 };
 
 test("voice graceful complete waits for asynchronously-arriving closing audio (no cut goodbye)", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   // 16 kHz mono pcm_s16le = 32000 bytes/sec, so 16000 bytes = 500ms of audio.
   // The chunk only arrives 150ms AFTER send() resolves.
@@ -4132,6 +4192,7 @@ test("voice graceful complete waits for asynchronously-arriving closing audio (n
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     greeting: undefined,
     id: "session-closing-drain",
@@ -4191,11 +4252,12 @@ test("voice graceful complete waits for asynchronously-arriving closing audio (n
 });
 
 test("voice session reconnects the STT stream after a non-recoverable close instead of failing the call", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stt-reconnect",
     logger: {},
@@ -4244,11 +4306,12 @@ test("voice session reconnects the STT stream after a non-recoverable close inst
 });
 
 test("voice session fails the call once the STT close flap budget is exhausted", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stt-flap",
     logger: {},
@@ -4292,12 +4355,13 @@ test("voice session fails the call once the STT close flap budget is exhausted",
 });
 
 test("records conversational LLM usage from the turn result into the cost accountant", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const costAccountant = createVoiceCostAccountant();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     costAccountant,
     id: "session-llm-usage",
@@ -4351,7 +4415,7 @@ test("records conversational LLM usage from the turn result into the cost accoun
 });
 
 test("stuckCallClose gracefully completes a wedged call: speaks the sign-off and saves", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
@@ -4359,6 +4423,7 @@ test("stuckCallClose gracefully completes a wedged call: speaks the sign-off and
   let completeCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stuck-close",
     logger: {},
@@ -4427,13 +4492,14 @@ test("stuckCallClose gracefully completes a wedged call: speaks the sign-off and
 });
 
 test("stuckCallClose can end an interrupted call without invoking completion", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   const tts = createFakeTTSAdapter();
   let completeCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stuck-close-resumable",
     logger: {},
@@ -4477,12 +4543,13 @@ test("stuckCallClose can end an interrupted call without invoking completion", a
 });
 
 test("stuckCallClose treats a brief untranscribed audio spike as caller idle", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stuck-stt-deaf",
     logger: {},
@@ -4526,12 +4593,13 @@ test("stuckCallClose treats a brief untranscribed audio spike as caller idle", a
 });
 
 test("stuckCallClose gives the caller a full response window after a slow assistant turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const socket = createMockSocket();
   let completeCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stuck-slow-assistant",
     logger: {},
@@ -4582,13 +4650,14 @@ test("stuckCallClose gives the caller a full response window after a slow assist
 });
 
 test("stuckCallClose is reset by caller progress and never fires on a flowing call", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
   let completeCalls = 0;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-stuck-no-false-fire",
     logger: {},
@@ -4648,7 +4717,7 @@ test("stuckCallClose rechecks recent transcript progress before closing", async 
 });
 
 test("caller pause survives disconnect and restores until explicitly resumed", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const firstSocket = createMockSocket();
   const route = {
@@ -4656,6 +4725,7 @@ test("caller pause survives disconnect and restores until explicitly resumed", a
     onTurn: async () => ({}),
   };
   const first = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-durable-pause",
     logger: {},
@@ -4685,6 +4755,7 @@ test("caller pause survives disconnect and restores until explicitly resumed", a
 
   const secondSocket = createMockSocket();
   const resumed = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-durable-pause",
     logger: {},
@@ -4713,7 +4784,7 @@ test("caller pause survives disconnect and restores until explicitly resumed", a
 });
 
 test("failed provider generation speaks the recovery prompt and preserves the user turn", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
@@ -4721,6 +4792,7 @@ test("failed provider generation speaks the recovery prompt and preserves the us
   const recovery =
     "I couldn't finish that answer just now. Please ask me again.";
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: "session-provider-exhaustion",
     logger: {},
@@ -4761,7 +4833,7 @@ test("failed provider generation speaks the recovery prompt and preserves the us
 
 for (const recoverable of [false, true]) {
   test(`TTS provider failure retains server lifecycle (recoverable=${recoverable})`, async () => {
-    const store = createVoiceMemoryStore();
+    const store = createVoiceMemoryStore({ synthetic: true });
     const trace = createVoiceMemoryTraceEventStore();
     const adapter = createFakeAdapter();
     const tts = createFakeTTSAdapter();
@@ -4769,6 +4841,7 @@ for (const recoverable of [false, true]) {
     const routeErrors: string[] = [];
     const ends: string[] = [];
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       id: `tts-failure-${recoverable}`,
       logger: {},

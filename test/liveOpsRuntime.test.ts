@@ -406,7 +406,7 @@ test("live ops runtime can pause assistant turns and inject operator instruction
   const sessionId = "live-ops-runtime-proof";
   const injectedInstruction =
     "Say LIVE OPS PROOF in the next assistant answer.";
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const trace = createVoiceMemoryTraceEventStore();
   const liveOps = createVoiceMemoryLiveOpsControlStore();
   const adapter = createFakeAdapter();
@@ -415,6 +415,7 @@ test("live ops runtime can pause assistant turns and inject operator instruction
   let observedInstruction: string | undefined;
 
   const session = createVoiceSession({
+    synthetic: true,
     context: {},
     id: sessionId,
     liveOps: {

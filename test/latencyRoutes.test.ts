@@ -48,7 +48,7 @@ test("live latency routes expose copyable primitive proof", async () => {
 });
 
 test("turn latency routes expose copyable waterfall proof", async () => {
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const traceStore = createVoiceMemoryTraceEventStore();
   const session = createVoiceSessionRecord("session-turn");
   session.turns.push({
