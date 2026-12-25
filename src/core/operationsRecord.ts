@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import {
@@ -870,6 +871,7 @@ export const assertVoiceOperationsRecordProviderRecovery = (
 export const buildVoiceOperationsRecord = async (
   options: VoiceOperationsRecordOptions,
 ): Promise<VoiceOperationsRecord> => {
+  requireWorkflowFixture();
   const sourceEvents =
     options.events ??
     (await options.store?.list({ sessionId: options.sessionId })) ??
@@ -1481,6 +1483,7 @@ const outcomeLabels = (outcome: VoiceOperationsRecordOutcome) =>
 export const createVoiceOperationsRecordRoutes = (
   options: VoiceOperationsRecordRoutesOptions,
 ) => {
+  requireWorkflowFixture();
   const path = options.path ?? "/api/voice-operations/:sessionId";
   const htmlPath =
     options.htmlPath === undefined

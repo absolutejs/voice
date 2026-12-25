@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { assertVoiceEvidence } from "../internal/evidence";
 import { Elysia } from "elysia";
 import { createVoiceAuditEvent, type VoiceAuditEventStore } from "./audit";
@@ -226,6 +227,7 @@ export const buildVoiceLiveOpsControlState = (
 export const createVoiceLiveOpsController = (
   options: VoiceLiveOpsControllerOptions = {},
 ) => {
+  requireWorkflowFixture();
   const store = options.store ?? createVoiceMemoryLiveOpsControlStore();
   const perform = async (
     input: VoiceLiveOpsActionInput,

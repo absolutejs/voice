@@ -3212,3 +3212,25 @@ export {
   type CarrierOperations,
 } from "./telephony/carrierOps";
 export * from "./core/managedDiagnostics";
+
+export { installVoiceWorkflowFixtures } from "./core/workflowFixtures";
+export {
+  managedVoiceWorkflows,
+  voiceWorkflowDDL,
+  postgresVoiceWorkflows,
+  type WorkflowIntent,
+  type WorkflowRecord,
+  type WorkflowAttempt,
+  type WorkflowReceipt,
+  type WorkflowReview,
+  type WorkflowAuthority,
+} from "./core/workflows";
+export {
+  voiceWorkflowVendor,
+  syntheticWorkflowVendor,
+  type WorkflowVendor,
+} from "./core/vendors";
+export {
+  managedVoiceWorkflowConsole,
+  managedVoiceWorkflowWebhook,
+} from "./core/workflowRoutes";

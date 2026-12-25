@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import type { RedisClient } from "bun";
 import { recordVoiceFailure, recordVoiceSuccess } from "./healthLog";
 import { deliverVoiceHandoffDelivery } from "./handoff";
@@ -754,6 +755,7 @@ export const createVoiceIntegrationSinkWorker = <
 >(
   options: VoiceIntegrationSinkWorkerOptions<TEvent>,
 ) => {
+  requireWorkflowFixture();
   const leaseMs = Math.max(1, options.leaseMs ?? 30_000);
 
   return {
@@ -863,6 +865,7 @@ export const createVoiceIntegrationSinkWorkerLoop = <
 >(
   options: VoiceIntegrationSinkWorkerLoopOptions<TEvent>,
 ): VoiceIntegrationSinkWorkerLoop => {
+  requireWorkflowFixture();
   const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1_000);
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;
@@ -897,102 +900,106 @@ export const createVoiceOpsTaskProcessorWorker = <
   TTask extends StoredVoiceOpsTask = StoredVoiceOpsTask,
 >(
   options: VoiceOpsTaskProcessorWorkerOptions<TTask>,
-) => ({
-  drain: async (): Promise<VoiceOpsTaskProcessorWorkerResult> => {
-    const result: VoiceOpsTaskProcessorWorkerResult = {
-      attempted: 0,
-      completed: 0,
-      deadLettered: 0,
-      failed: 0,
-      idle: 0,
-      requeued: 0,
-    };
-    const processedTaskIds = new Set<string>();
+) => {
+  requireWorkflowFixture();
+  return {
+    drain: async (): Promise<VoiceOpsTaskProcessorWorkerResult> => {
+      const result: VoiceOpsTaskProcessorWorkerResult = {
+        attempted: 0,
+        completed: 0,
+        deadLettered: 0,
+        failed: 0,
+        idle: 0,
+        requeued: 0,
+      };
+      const processedTaskIds = new Set<string>();
 
-    for (;;) {
-      const task = await options.worker.claimNext({
-        ...options.filters,
-        excludeTaskIds: [
-          ...(options.filters?.excludeTaskIds ?? []),
-          ...processedTaskIds,
-        ],
-      });
-      if (!task) {
-        result.idle += 1;
+      for (;;) {
+        const task = await options.worker.claimNext({
+          ...options.filters,
+          excludeTaskIds: [
+            ...(options.filters?.excludeTaskIds ?? []),
+            ...processedTaskIds,
+          ],
+        });
+        if (!task) {
+          result.idle += 1;
 
-        return result;
-      }
+          return result;
+        }
 
-      result.attempted += 1;
-      processedTaskIds.add(task.id);
+        result.attempted += 1;
+        processedTaskIds.add(task.id);
 
-      try {
-        const handlerResult = await options.process(task);
-        const action =
-          typeof handlerResult === "string"
-            ? handlerResult
-            : (handlerResult?.action ?? "complete");
-        const detail =
-          typeof handlerResult === "object" && handlerResult
-            ? handlerResult.detail
-            : undefined;
+        try {
+          const handlerResult = await options.process(task);
+          const action =
+            typeof handlerResult === "string"
+              ? handlerResult
+              : (handlerResult?.action ?? "complete");
+          const detail =
+            typeof handlerResult === "object" && handlerResult
+              ? handlerResult.detail
+              : undefined;
 
-        if (action === "requeue") {
-          await options.worker.requeue(task.id, {
+          if (action === "requeue") {
+            await options.worker.requeue(task.id, {
+              detail,
+            });
+            result.requeued += 1;
+            continue;
+          }
+
+          await options.worker.complete(task.id, {
             detail,
           });
-          result.requeued += 1;
-          continue;
-        }
+          result.completed += 1;
+        } catch (error) {
+          await options.onError?.(error, task);
+          const errorMessage =
+            error instanceof Error ? error.message : String(error);
+          const failedTask = failVoiceOpsTask(task, {
+            actor: task.claimedBy ?? "ops-worker",
+            error: errorMessage,
+          }) as TTask;
 
-        await options.worker.complete(task.id, {
-          detail,
-        });
-        result.completed += 1;
-      } catch (error) {
-        await options.onError?.(error, task);
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        const failedTask = failVoiceOpsTask(task, {
-          actor: task.claimedBy ?? "ops-worker",
-          error: errorMessage,
-        }) as TTask;
+          if (shouldDeadLetterTask(failedTask, options.maxFailures)) {
+            const deadLetterTask = deadLetterVoiceOpsTask(failedTask, {
+              actor: task.claimedBy ?? "ops-worker",
+              detail:
+                failedTask.processingError ?? "Task moved to dead-letter queue",
+            }) as TTask;
+            await options.tasks.set(deadLetterTask.id, deadLetterTask);
+            await options.deadLetters?.set(deadLetterTask.id, deadLetterTask);
+            await options.worker.release(task.id);
+            await options.onDeadLetter?.(deadLetterTask);
+            result.deadLettered += 1;
+            continue;
+          }
 
-        if (shouldDeadLetterTask(failedTask, options.maxFailures)) {
-          const deadLetterTask = deadLetterVoiceOpsTask(failedTask, {
+          const requeuedTask = requeueVoiceOpsTask(failedTask, {
             actor: task.claimedBy ?? "ops-worker",
             detail:
-              failedTask.processingError ?? "Task moved to dead-letter queue",
+              failedTask.processingError ??
+              "Task requeued after processing failure",
           }) as TTask;
-          await options.tasks.set(deadLetterTask.id, deadLetterTask);
-          await options.deadLetters?.set(deadLetterTask.id, deadLetterTask);
+          await options.tasks.set(requeuedTask.id, requeuedTask);
           await options.worker.release(task.id);
-          await options.onDeadLetter?.(deadLetterTask);
-          result.deadLettered += 1;
-          continue;
+          result.failed += 1;
+          recordVoiceFailure("deliveries", "failed", undefined, {
+            sink: "queue",
+          });
         }
-
-        const requeuedTask = requeueVoiceOpsTask(failedTask, {
-          actor: task.claimedBy ?? "ops-worker",
-          detail:
-            failedTask.processingError ??
-            "Task requeued after processing failure",
-        }) as TTask;
-        await options.tasks.set(requeuedTask.id, requeuedTask);
-        await options.worker.release(task.id);
-        result.failed += 1;
-        recordVoiceFailure("deliveries", "failed", undefined, {
-          sink: "queue",
-        });
       }
-    }
-  },
-});
+    },
+  };
+};
 export const createVoiceOpsTaskProcessorWorkerLoop = <
   TTask extends StoredVoiceOpsTask = StoredVoiceOpsTask,
 >(
   options: VoiceOpsTaskProcessorWorkerLoopOptions<TTask>,
 ): VoiceOpsTaskProcessorWorkerLoop => {
+  requireWorkflowFixture();
   const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1_000);
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;
@@ -1028,6 +1035,7 @@ export const createVoiceOpsTaskWorker = <
 >(
   options: VoiceOpsTaskWorkerOptions<TTask>,
 ): VoiceOpsTaskWorker<TTask> => {
+  requireWorkflowFixture();
   const leaseMs = Math.max(1, options.leaseMs ?? 30_000);
 
   const getTask = async (taskId: string) => {
@@ -1279,6 +1287,7 @@ export const createVoiceWebhookDeliveryWorker = <
 >(
   options: VoiceWebhookDeliveryWorkerOptions<TEvent>,
 ) => {
+  requireWorkflowFixture();
   const allowedStatuses = options.statuses ?? ["pending", "failed"];
   const leaseMs = Math.max(1, options.leaseMs ?? 30_000);
 
@@ -1368,6 +1377,7 @@ export const createVoiceWebhookDeliveryWorkerLoop = <
 >(
   options: VoiceWebhookDeliveryWorkerLoopOptions<TEvent>,
 ): VoiceWebhookDeliveryWorkerLoop => {
+  requireWorkflowFixture();
   const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1_000);
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;

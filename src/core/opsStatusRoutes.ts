@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import {
@@ -9,6 +10,7 @@ import {
 export const createVoiceOpsStatusRoutes = (
   options: VoiceOpsStatusRoutesOptions,
 ) => {
+  requireWorkflowFixture();
   const path = options.path ?? "/api/voice/ops-status";
   const routes = new Elysia({
     name: options.name ?? "absolutejs-voice-ops-status",

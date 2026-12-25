@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { worstVoiceStatus } from "../internal/status";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
@@ -492,6 +493,7 @@ const renderDeliverySummary = (
 export const createVoiceOpsRecoveryRoutes = <TProvider extends string = string>(
   options: VoiceOpsRecoveryRoutesOptions<TProvider> = {},
 ) => {
+  requireWorkflowFixture();
   const path = options.path ?? "/api/voice/ops-recovery";
   const htmlPath =
     options.htmlPath === undefined ? "/ops-recovery" : options.htmlPath;

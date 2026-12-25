@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -35,7 +35,7 @@
     "test:openai": "bun test ./test/live/openai.live.test.ts",
     "typecheck": "absolute typecheck",
     "verify-package": "absolute-manifest verify-package",
-    "check:package": "bun run format && bun run typecheck && bun run test && bun run verify-package && bun run build && absolute-changelog check",
+    "check:package": "bun run format && bun run typecheck && bun run test && bun run verify-package && bun run build && NODE_ENV=production bun scripts/check-workflow-production.mjs && absolute-changelog check",
     "prepublishOnly": "bun run check:package"
   },
   "exports": {

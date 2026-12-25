@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 export type VoicePostCallSurveyQuestion = {
   id: string;
   prompt: string;
@@ -81,6 +82,7 @@ const validateRating = (
 export const createVoicePostCallSurvey = (
   options: CreateVoicePostCallSurveyOptions,
 ) => {
+  requireWorkflowFixture();
   const now = options.now ?? (() => Date.now());
   const questions =
     options.questions ?? DEFAULT_VOICE_POST_CALL_SURVEY_QUESTIONS;

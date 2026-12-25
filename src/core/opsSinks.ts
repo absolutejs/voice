@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import type {
   StoredVoiceExternalObjectMap,
   StoredVoiceIntegrationEvent,
@@ -234,6 +235,7 @@ const createVoiceSinkDeliveryError = (input: {
   error?: unknown;
   response?: Response;
 }) => {
+  requireWorkflowFixture();
   if (input.response) {
     const statusText = input.response.statusText?.trim();
 
@@ -251,6 +253,7 @@ const deliverVoiceHTTPSinkPayload = async (input: {
   body: string;
   config: VoiceIntegrationHTTPSinkOptions;
 }): Promise<VoiceIntegrationSinkDeliveryResult> => {
+  requireWorkflowFixture();
   const fetchImpl = input.config.fetch ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") {
     return {
@@ -676,12 +679,14 @@ const createVoiceExternalObjectMapId = (input: {
   provider: string;
   sinkId?: string;
   sourceId: string;
-}) =>
-  [
+}) => {
+  requireWorkflowFixture();
+  return [
     input.provider,
     input.sinkId ?? "default",
     encodeURIComponent(input.sourceId),
   ].join(":");
+};
 
 const storeVoiceExternalObjectMapping = async (input: {
   event: StoredVoiceIntegrationEvent;
@@ -820,8 +825,9 @@ const createSkippedSinkDelivery = (): VoiceIntegrationSinkDeliveryResult => ({
 
 export const createVoiceCRMActivitySink = (
   options: VoiceCRMActivitySinkOptions,
-): VoiceIntegrationSink =>
-  createVoiceIntegrationHTTPSink({
+): VoiceIntegrationSink => {
+  requireWorkflowFixture();
+  return createVoiceIntegrationHTTPSink({
     ...options,
     body: ({ event }) => buildCRMActivityBody(event, options.pipeline),
     eventTypes: options.eventTypes ?? [
@@ -833,10 +839,12 @@ export const createVoiceCRMActivitySink = (
     ],
     kind: options.kind ?? "crm-activity",
   });
+};
 export const createVoiceHelpdeskTicketSink = (
   options: VoiceHelpdeskTicketSinkOptions,
-): VoiceIntegrationSink =>
-  createVoiceIntegrationHTTPSink({
+): VoiceIntegrationSink => {
+  requireWorkflowFixture();
+  return createVoiceIntegrationHTTPSink({
     ...options,
     body: ({ event }) => buildHelpdeskTicketBody(event, options.project),
     eventTypes: options.eventTypes ?? [
@@ -847,9 +855,11 @@ export const createVoiceHelpdeskTicketSink = (
     ],
     kind: options.kind ?? "helpdesk-ticket",
   });
+};
 export const createVoiceHubSpotTaskSink = (
   options: VoiceHubSpotTaskSinkOptions,
 ): VoiceIntegrationSink => {
+  requireWorkflowFixture();
   const baseUrl = options.baseUrl ?? "https://api.hubapi.com";
 
   const sink = createVoiceIntegrationHTTPSink({
@@ -926,6 +936,7 @@ export const createVoiceHubSpotTaskSink = (
 export const createVoiceHubSpotTaskSyncSinks = (
   options: VoiceHubSpotTaskSyncSinkOptions,
 ): VoiceIntegrationSink[] => {
+  requireWorkflowFixture();
   const { create, createId, update, updateId, ...baseOptions } = options;
 
   return [
@@ -946,6 +957,7 @@ export const createVoiceHubSpotTaskSyncSinks = (
 export const createVoiceHubSpotTaskUpdateSink = (
   options: VoiceHubSpotTaskUpdateSinkOptions,
 ): VoiceIntegrationSink => {
+  requireWorkflowFixture();
   const baseUrl = options.baseUrl ?? "https://api.hubapi.com";
 
   return {
@@ -1010,31 +1022,35 @@ export const createVoiceIntegrationHTTPSink = <
   TBody extends Record<string, unknown> = Record<string, unknown>,
 >(
   options: VoiceIntegrationHTTPSinkOptions<TBody>,
-): VoiceIntegrationSink => ({
-  eventTypes: options.eventTypes,
-  id: options.id,
-  kind: options.kind ?? "http",
-  deliver: async ({ event }) => {
-    const body = JSON.stringify(
-      (await options.body?.({
-        event,
-      })) ?? {
-        createdAt: event.createdAt,
-        id: event.id,
-        payload: event.payload,
-        type: event.type,
-      },
-    );
+): VoiceIntegrationSink => {
+  requireWorkflowFixture();
+  return {
+    eventTypes: options.eventTypes,
+    id: options.id,
+    kind: options.kind ?? "http",
+    deliver: async ({ event }) => {
+      const body = JSON.stringify(
+        (await options.body?.({
+          event,
+        })) ?? {
+          createdAt: event.createdAt,
+          id: event.id,
+          payload: event.payload,
+          type: event.type,
+        },
+      );
 
-    return deliverVoiceHTTPSinkPayload({
-      body,
-      config: options,
-    });
-  },
-});
+      return deliverVoiceHTTPSinkPayload({
+        body,
+        config: options,
+      });
+    },
+  };
+};
 export const createVoiceLinearIssueSink = (
   options: VoiceLinearIssueSinkOptions,
 ): VoiceIntegrationSink => {
+  requireWorkflowFixture();
   const apiUrl = options.apiUrl ?? "https://api.linear.app/graphql";
   const token = options.accessToken ?? options.apiKey;
   if (!token) {
@@ -1112,6 +1128,7 @@ export const createVoiceLinearIssueSink = (
 export const createVoiceLinearIssueSyncSinks = (
   options: VoiceLinearIssueSyncSinkOptions,
 ): VoiceIntegrationSink[] => {
+  requireWorkflowFixture();
   const { create, createId, update, updateId, ...baseOptions } = options;
 
   return [
@@ -1132,6 +1149,7 @@ export const createVoiceLinearIssueSyncSinks = (
 export const createVoiceLinearIssueUpdateSink = (
   options: VoiceLinearIssueUpdateSinkOptions,
 ): VoiceIntegrationSink => {
+  requireWorkflowFixture();
   const apiUrl = options.apiUrl ?? "https://api.linear.app/graphql";
   const token = options.accessToken ?? options.apiKey;
   if (!token) {
@@ -1208,6 +1226,7 @@ export const createVoiceLinearIssueUpdateSink = (
 export const createVoiceZendeskTicketSink = (
   options: VoiceZendeskTicketSinkOptions,
 ): VoiceIntegrationSink => {
+  requireWorkflowFixture();
   const baseUrl =
     options.baseUrl ??
     (options.subdomain
@@ -1279,6 +1298,7 @@ export const createVoiceZendeskTicketSink = (
 export const createVoiceZendeskTicketSyncSinks = (
   options: VoiceZendeskTicketSyncSinkOptions,
 ): VoiceIntegrationSink[] => {
+  requireWorkflowFixture();
   const { create, createId, update, updateId, ...baseOptions } = options;
 
   return [
@@ -1299,6 +1319,7 @@ export const createVoiceZendeskTicketSyncSinks = (
 export const createVoiceZendeskTicketUpdateSink = (
   options: VoiceZendeskTicketUpdateSinkOptions,
 ): VoiceIntegrationSink => {
+  requireWorkflowFixture();
   const baseUrl =
     options.baseUrl ??
     (options.subdomain
@@ -1364,6 +1385,7 @@ export const deliverVoiceIntegrationEventToSinks = async (input: {
   event: StoredVoiceIntegrationEvent;
   sinks: VoiceIntegrationSink[];
 }): Promise<StoredVoiceIntegrationEvent> => {
+  requireWorkflowFixture();
   let { event } = input;
   for (const sink of input.sinks) {
     const previous = event.sinkDeliveries?.[sink.id];
