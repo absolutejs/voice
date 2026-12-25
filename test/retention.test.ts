@@ -30,7 +30,7 @@ describe("purgeVoiceRetentionStore", () => {
     ]);
     const report = await purgeVoiceRetentionStore(
       store,
-      { maxAgeMs: 2 * 60_000 },
+      { synthetic: true, maxAgeMs: 2 * 60_000 },
       now,
     );
     expect(report.removed).toBe(2);
@@ -51,7 +51,7 @@ describe("purgeVoiceRetentionStore", () => {
     };
     const report = await purgeVoiceRetentionStore(
       failingStore,
-      { maxAgeMs: 1 },
+      { synthetic: true, maxAgeMs: 1 },
       Date.now(),
     );
     expect(report.attempted).toBe(2);
@@ -77,6 +77,7 @@ describe("purgeVoiceRetentionStore", () => {
     const report = await purgeVoiceRetentionStore(
       store,
       {
+        synthetic: true,
         maxAgeMs: 50,
         resolveAt: (event) =>
           typeof (event as { createdAt?: number }).createdAt === "number"
@@ -93,7 +94,7 @@ describe("createVoiceRetentionScheduler", () => {
   test("clamps intervalMs to at least 60 seconds", () => {
     const scheduler = createVoiceRetentionScheduler({
       intervalMs: 10,
-      policy: { maxAgeMs: 1_000 },
+      policy: { synthetic: true, maxAgeMs: 1_000 },
       store: { list: async () => [], remove: async () => {} },
     });
     scheduler.start();

@@ -1436,12 +1436,7 @@ export type VoicePluginConfig<
   assistantHealth?: VoiceSurfaceConfig<
     import("./assistantHealth").VoiceAssistantHealthRoutesOptions
   >;
-  auditDelivery?: VoiceSurfaceConfig<
-    import("./auditDeliveryRoutes").VoiceAuditDeliveryRoutesOptions
-  >;
-  auditTrail?: VoiceSurfaceConfig<
-    import("./auditRoutes").VoiceAuditTrailRoutesOptions
-  >;
+
   bargeIn?: VoiceSurfaceConfig<
     import("./bargeInRoutes").VoiceBargeInRoutesOptions
   >;
@@ -1451,30 +1446,18 @@ export type VoicePluginConfig<
   browserMedia?: VoiceSurfaceConfig<
     import("./browserMediaRoutes").VoiceBrowserMediaRoutesOptions
   >;
-  callDebugger?: VoiceSurfaceConfig<
-    import("./callDebugger").VoiceCallDebuggerRoutesOptions
-  >;
+
   campaign?: VoiceSurfaceConfig<
     import("./campaign").VoiceCampaignRoutesOptions
   >;
   competitiveCoverage?: VoiceSurfaceConfig<
     import("./competitiveCoverage").VoiceCompetitiveCoverageRoutesOptions
   >;
-  dataControl?: VoiceSurfaceConfig<
-    import("./dataControl").VoiceDataControlRoutesOptions
-  >;
-  deliveryRuntime?: VoiceSurfaceConfig<
-    import("./deliveryRuntime").VoiceDeliveryRuntimeRoutesOptions
-  >;
-  deliverySink?: VoiceSurfaceConfig<
-    import("./deliverySinkRoutes").VoiceDeliverySinkRoutesOptions
-  >;
+
   demoReady?: VoiceSurfaceConfig<
     import("./demoReadyRoutes").VoiceDemoReadyRoutesOptions
   >;
-  diagnostics?: VoiceSurfaceConfig<
-    import("./diagnosticsRoutes").VoiceDiagnosticsRoutesOptions
-  >;
+
   eval?: VoiceSurfaceConfig<import("./evalRoutes").VoiceEvalRoutesOptions>;
   guardrail?: VoiceSurfaceConfig<
     import("./guardrails").VoiceGuardrailRoutesOptions
@@ -1482,24 +1465,14 @@ export type VoicePluginConfig<
   handoffHealth?: VoiceSurfaceConfig<
     import("./handoffHealth").VoiceHandoffHealthRoutesOptions
   >;
-  htmxDashboard?: VoiceSurfaceConfig<
-    import("./htmxDashboardRoutes").VoiceHTMXDashboardRoutesOptions
-  >;
-  incidentBundle?: VoiceSurfaceConfig<
-    import("./incidentBundle").VoiceIncidentBundleRoutesOptions
-  >;
-  incidentTimeline?: VoiceSurfaceConfig<
-    import("./incidentTimeline").VoiceIncidentTimelineRoutesOptions
-  >;
+
   liveLatency?: VoiceSurfaceConfig<
     import("./liveLatency").VoiceLiveLatencyRoutesOptions
   >;
   liveMonitor?: VoiceSurfaceConfig<
     import("./monitor").VoiceLiveMonitorRoutesOptions
   >;
-  liveOpsConsole?: VoiceSurfaceConfig<
-    import("./liveOps").VoiceLiveOpsRoutesOptions
-  >;
+
   mediaPipeline?: VoiceSurfaceConfig<
     import("./mediaPipelineRoutes").VoiceMediaPipelineRoutesOptions
   >;
@@ -1509,21 +1482,14 @@ export type VoicePluginConfig<
   monitorRunner?: VoiceSurfaceConfig<
     import("./voiceMonitoring").VoiceMonitorRunnerRoutesOptions
   >;
-  observabilityExport?: VoiceSurfaceConfig<
-    import("./observabilityExport").VoiceObservabilityExportRoutesOptions
-  >;
-  observabilityExportReplay?: VoiceSurfaceConfig<
-    import("./observabilityExport").VoiceObservabilityExportReplayRoutesOptions
-  >;
+
   operationalStatus?: VoiceSurfaceConfig<
     import("./operationalStatus").VoiceOperationalStatusRoutesOptions
   >;
   operationsRecord?: VoiceSurfaceConfig<
     import("./operationsRecord").VoiceOperationsRecordRoutesOptions
   >;
-  opsActionAudit?: VoiceSurfaceConfig<
-    import("./opsActionAuditRoutes").VoiceOpsActionAuditRoutesOptions
-  >;
+
   opsConsole?: VoiceSurfaceConfig<
     import("./opsConsoleRoutes").VoiceOpsConsoleRoutesOptions
   >;
@@ -1545,9 +1511,7 @@ export type VoicePluginConfig<
   platformCoverage?: VoiceSurfaceConfig<
     import("./platformCoverage").VoicePlatformCoverageRoutesOptions
   >;
-  postCallAnalysis?: VoiceSurfaceConfig<
-    import("./postCallAnalysis").VoicePostCallAnalysisRoutesOptions
-  >;
+
   productionReadiness?: VoiceSurfaceConfig<
     import("./productionReadiness").VoiceProductionReadinessRoutesOptions
   >;
@@ -1575,9 +1539,7 @@ export type VoicePluginConfig<
   providerContractMatrix?: VoiceSurfaceConfig<
     import("./providerStackRecommendations").VoiceProviderContractMatrixRoutesOptions
   >;
-  providerDecisionTrace?: VoiceSurfaceConfig<
-    import("./providerDecisionTraces").VoiceProviderDecisionTraceRoutesOptions
-  >;
+
   providerHealth?: VoiceSurfaceConfig<
     import("./providerHealth").VoiceProviderHealthRoutesOptions
   >;
@@ -1614,18 +1576,7 @@ export type VoicePluginConfig<
   resilience?: VoiceSurfaceConfig<
     import("./resilienceRoutes").VoiceResilienceRoutesOptions
   >;
-  sessionList?: VoiceSurfaceConfig<
-    import("./sessionReplay").VoiceSessionListRoutesOptions
-  >;
-  sessionObservability?: VoiceSurfaceConfig<
-    import("./sessionObservability").VoiceSessionObservabilityRoutesOptions
-  >;
-  sessionReplay?: VoiceSurfaceConfig<
-    import("./sessionReplay").VoiceSessionReplayRoutesOptions
-  >;
-  sessionSnapshot?: VoiceSurfaceConfig<
-    import("./sessionSnapshot").VoiceSessionSnapshotRoutesOptions
-  >;
+
   simulationSuite?: VoiceSurfaceConfig<
     import("./simulationSuite").VoiceSimulationSuiteRoutesOptions
   >;
@@ -1653,12 +1604,7 @@ export type VoicePluginConfig<
   toolContract?: VoiceSurfaceConfig<
     import("./toolContract").VoiceToolContractRoutesOptions
   >;
-  traceDelivery?: VoiceSurfaceConfig<
-    import("./traceDeliveryRoutes").VoiceTraceDeliveryRoutesOptions
-  >;
-  traceTimeline?: VoiceSurfaceConfig<
-    import("./traceTimeline").VoiceTraceTimelineRoutesOptions
-  >;
+
   turnLatency?: VoiceSurfaceConfig<
     import("./turnLatency").VoiceTurnLatencyRoutesOptions
   >;

@@ -233,67 +233,6 @@ const renderArtifact = (
     ? `<a href="${escapeHtml(artifact.href)}">${body}</a>`
     : `<div>${body}</div>`;
 };
-
-export const createVoiceCallDebuggerRoutes = (
-  options: VoiceCallDebuggerRoutesOptions,
-) => {
-  const path = options.path ?? "/api/voice-call-debugger/:sessionId";
-  const htmlPath =
-    options.htmlPath === undefined
-      ? "/voice-call-debugger/:sessionId"
-      : options.htmlPath;
-  const incidentPath =
-    options.incidentPath === undefined
-      ? "/voice-call-debugger/:sessionId/incident.md"
-      : options.incidentPath;
-  const app = new Elysia({
-    name: options.name ?? "absolutejs-voice-call-debugger",
-  });
-  const build = async (request: Request, requestedSessionId: string) =>
-    buildVoiceCallDebuggerReport(options, {
-      request,
-      sessionId: await resolveCallDebuggerSessionId(options, {
-        request,
-        requestedSessionId,
-      }),
-    });
-
-  app.get(path, async ({ params, request }) =>
-    Response.json(await build(request, resolveSessionId(params)), {
-      headers: options.headers,
-    }),
-  );
-
-  if (htmlPath) {
-    app.get(htmlPath, async ({ params, request }) => {
-      const report = await build(request, resolveSessionId(params));
-      const html = await (options.render?.(report) ??
-        renderVoiceCallDebuggerHTML(report, { title: options.title }));
-
-      return new Response(html, {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          ...options.headers,
-        },
-      });
-    });
-  }
-
-  if (incidentPath) {
-    app.get(incidentPath, async ({ params, request }) => {
-      const report = await build(request, resolveSessionId(params));
-
-      return new Response(report.incidentMarkdown, {
-        headers: {
-          "content-type": "text/markdown; charset=utf-8",
-          ...options.headers,
-        },
-      });
-    });
-  }
-
-  return app;
-};
 export const renderVoiceCallDebuggerHTML = (
   report: VoiceCallDebuggerReport,
   options: Pick<VoiceCallDebuggerRoutesOptions, "title"> = {},

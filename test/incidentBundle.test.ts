@@ -3,7 +3,6 @@ import {
   buildVoiceIncidentBundle,
   buildVoiceDataRetentionPlan,
   createVoiceAuditEvent,
-  createVoiceIncidentBundleRoutes,
   createVoiceMemoryIncidentBundleStore,
   createVoiceMemoryAuditEventStore,
   createVoiceMemoryTraceEventStore,
@@ -172,38 +171,6 @@ test("buildVoiceIncidentBundle exports redacted operations, trace, audit, and ma
   expect(bundle.markdown).not.toContain("alex@example.com");
   expect(bundle.traceMarkdown).not.toContain("alex@example.com");
   expect(bundle.auditMarkdown).not.toContain("alex@example.com");
-});
-
-test("createVoiceIncidentBundleRoutes exposes JSON and Markdown exports", async () => {
-  const trace = createVoiceMemoryTraceEventStore();
-  for (const event of createIncidentTraceEvents()) {
-    await trace.append(event);
-  }
-  const app = createVoiceIncidentBundleRoutes({
-    redact: true,
-    store: trace,
-  });
-
-  const json = await app.handle(
-    new Request("http://localhost/api/voice-incidents/incident-1"),
-  );
-  expect(json.status).toBe(200);
-  await expect(json.json()).resolves.toMatchObject({
-    sessionId: "incident-1",
-    summary: {
-      errors: 1,
-    },
-  });
-
-  const markdown = await app.handle(
-    new Request("http://localhost/voice-incidents/incident-1/markdown"),
-  );
-  expect(markdown.status).toBe(200);
-  expect(markdown.headers.get("Content-Type")).toContain("text/markdown");
-  const text = await markdown.text();
-  expect(text).toContain("Voice Incident incident-1");
-  expect(text).toContain("assistant.guardrail assistant-output");
-  expect(text).not.toContain("alex@example.com");
 });
 
 test("incident bundle artifacts can expire and be pruned", async () => {

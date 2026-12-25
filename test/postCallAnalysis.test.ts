@@ -4,7 +4,6 @@ import {
   createStoredVoiceCallReviewArtifact,
   createStoredVoiceIntegrationEvent,
   createStoredVoiceOpsTask,
-  createVoicePostCallAnalysisRoutes,
   renderVoicePostCallAnalysisMarkdown,
 } from "../src";
 
@@ -131,36 +130,4 @@ test("buildVoicePostCallAnalysisReport fails missing required analysis evidence"
     "voice.post_call_analysis.integration_missing",
     "voice.post_call_analysis.integration_failed",
   ]);
-});
-
-test("createVoicePostCallAnalysisRoutes exposes JSON and Markdown proof", async () => {
-  const app = createVoicePostCallAnalysisRoutes({
-    fields: [{ path: "customerId" }],
-    integrationEvents: [deliveredEvent],
-    path: "/proof/post-call",
-    requiredTaskKinds: ["support-triage"],
-    reviews: [review],
-    source: ({ reviewId }) => ({
-      extractedFields: {
-        customerId: "customer-1",
-      },
-      reviewId,
-      tasks: [task],
-    }),
-  });
-
-  const json = await app.handle(
-    new Request("http://localhost/proof/post-call?reviewId=session-1:review"),
-  );
-  expect(json.status).toBe(200);
-  expect(await json.json()).toMatchObject({
-    status: "pass",
-  });
-
-  const markdown = await app.handle(
-    new Request(
-      "http://localhost/proof/post-call.md?reviewId=session-1:review",
-    ),
-  );
-  expect(await markdown.text()).toContain("# Voice Post-Call Analysis");
 });

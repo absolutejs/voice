@@ -3,7 +3,6 @@ import {
   buildVoiceProviderDecisionTraceReport,
   createVoiceMemoryTraceEventStore,
   createVoiceProviderDecisionTraceEvent,
-  createVoiceProviderDecisionTraceRoutes,
   listVoiceProviderDecisionTraces,
   renderVoiceProviderDecisionTraceHTML,
   renderVoiceProviderDecisionTraceMarkdown,
@@ -153,45 +152,4 @@ test("provider decision traces normalize existing session.error routing events",
       surface: "telephony-tts",
     }),
   ]);
-});
-
-test("provider decision trace routes expose json html and markdown", async () => {
-  const store = createVoiceMemoryTraceEventStore();
-  await store.append(
-    createVoiceProviderDecisionTraceEvent({
-      provider: "gemini",
-      selectedProvider: "gemini",
-      sessionId: "summary-1",
-      status: "success",
-      surface: "background-summary",
-    }),
-  );
-  const routes = createVoiceProviderDecisionTraceRoutes({
-    htmlPath: "/voice/provider-decisions",
-    markdownPath: "/voice/provider-decisions.md",
-    path: "/api/voice/provider-decisions",
-    store,
-  });
-
-  const json = await routes.handle(
-    new Request("http://localhost/api/voice/provider-decisions"),
-  );
-  const html = await routes.handle(
-    new Request("http://localhost/voice/provider-decisions"),
-  );
-  const markdown = await routes.handle(
-    new Request("http://localhost/voice/provider-decisions.md"),
-  );
-
-  expect(json.status).toBe(200);
-  await expect(json.json()).resolves.toMatchObject({
-    status: "pass",
-    summary: {
-      decisions: 1,
-    },
-  });
-  expect(html.status).toBe(200);
-  expect(await html.text()).toContain("Provider Decision Traces");
-  expect(markdown.status).toBe(200);
-  expect(await markdown.text()).toContain("# Voice Provider Decision Traces");
 });

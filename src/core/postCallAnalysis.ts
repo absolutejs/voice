@@ -397,39 +397,3 @@ const resolvePostCallAnalysisReport = async (
     ? merged
     : buildVoicePostCallAnalysisReport(merged);
 };
-
-export const createVoicePostCallAnalysisRoutes = (
-  options: VoicePostCallAnalysisRoutesOptions = {},
-) => {
-  const path = options.path ?? "/api/voice/post-call-analysis";
-  const routes = new Elysia({
-    name: options.name ?? "absolutejs-voice-post-call-analysis",
-  });
-
-  routes.get(path, async ({ query }) => {
-    const report = await resolvePostCallAnalysisReport(options, {
-      reviewId: typeof query.reviewId === "string" ? query.reviewId : undefined,
-      sessionId:
-        typeof query.sessionId === "string" ? query.sessionId : undefined,
-    });
-
-    return Response.json(report, { headers: options.headers });
-  });
-
-  routes.get(`${path}.md`, async ({ query }) => {
-    const report = await resolvePostCallAnalysisReport(options, {
-      reviewId: typeof query.reviewId === "string" ? query.reviewId : undefined,
-      sessionId:
-        typeof query.sessionId === "string" ? query.sessionId : undefined,
-    });
-
-    return new Response(renderVoicePostCallAnalysisMarkdown(report), {
-      headers: {
-        "content-type": "text/markdown; charset=utf-8",
-        ...options.headers,
-      },
-    });
-  });
-
-  return routes;
-};

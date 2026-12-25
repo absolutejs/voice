@@ -75,9 +75,7 @@ describe("scrubVoiceTurnForZeroDataRetention", () => {
     // structural fields preserved
     expect(result.id).toBe("t1");
     expect(result.transcripts).toHaveLength(1);
-    expect(result.citations).toEqual([
-      { chunkId: "c1", score: 0.9, title: "Doc" },
-    ]);
+    expect(result.citations).toBeUndefined();
   });
 
   test("custom policy keeps transcripts while dropping metadata", () => {
@@ -102,7 +100,7 @@ describe("scrubVoiceTraceForZeroDataRetention", () => {
     type: "turn.completed" as const,
   });
 
-  test("masks string payload fields, preserves non-strings", () => {
+  test("masks string payload fields, drops nested data", () => {
     const result = scrubVoiceTraceForZeroDataRetention(
       event(),
       createVoiceZeroDataRetentionPolicy({ mode: "strict" }),
@@ -110,7 +108,7 @@ describe("scrubVoiceTraceForZeroDataRetention", () => {
     expect(result.payload.text).toBe(
       VOICE_ZERO_DATA_RETENTION_REDACTION_MARKER,
     );
-    expect(result.payload.kept).toBe(7);
+    expect(result.payload.kept).toBeUndefined();
     expect(result.type).toBe("turn.completed");
   });
 

@@ -200,63 +200,6 @@ const renderEventList = (delivery: VoiceTraceSinkDeliveryRecord) =>
             `<li>${escapeHtml(event.type)} <small>${escapeHtml(event.id)}</small>${event.sessionId ? ` session=${escapeHtml(event.sessionId)}` : ""}</li>`,
         )
         .join("")}</ul>`;
-
-export const createVoiceTraceDeliveryHTMLHandler =
-  (options: VoiceTraceDeliveryRoutesOptions) =>
-  async ({ query }: { query?: Record<string, string | undefined> }) => {
-    const report = await buildVoiceTraceDeliveryReport(
-      options,
-      resolveVoiceTraceDeliveryFilter(query, options.filter),
-    );
-    const body = await (options.render?.(report) ??
-      renderVoiceTraceDeliveryHTML(report, {
-        title: options.title,
-        workerPath: options.worker ? options.workerPath : false,
-      }));
-
-    return new Response(body, {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        ...options.headers,
-      },
-    });
-  };
-export const createVoiceTraceDeliveryJSONHandler =
-  (options: VoiceTraceDeliveryRoutesOptions) =>
-  async ({ query }: { query?: Record<string, string | undefined> }) =>
-    buildVoiceTraceDeliveryReport(
-      options,
-      resolveVoiceTraceDeliveryFilter(query, options.filter),
-    );
-export const createVoiceTraceDeliveryRoutes = (
-  options: VoiceTraceDeliveryRoutesOptions,
-) => {
-  const path = options.path ?? "/api/voice-trace-deliveries";
-  const htmlPath =
-    options.htmlPath === undefined ? "/traces/deliveries" : options.htmlPath;
-  const workerPath =
-    options.workerPath === undefined ? `${path}/drain` : options.workerPath;
-  const routes = new Elysia({
-    name: options.name ?? "absolutejs-voice-trace-deliveries",
-  }).get(path, createVoiceTraceDeliveryJSONHandler(options));
-
-  if (htmlPath !== false) {
-    routes.get(htmlPath, createVoiceTraceDeliveryHTMLHandler(options));
-  }
-
-  if (options.worker && workerPath !== false) {
-    routes.post(workerPath, async () => {
-      const result = await options.worker!.drain();
-
-      return {
-        ...result,
-        drainedAt: Date.now(),
-      } satisfies VoiceTraceDeliveryDrainReport;
-    });
-  }
-
-  return routes;
-};
 export const renderVoiceTraceDeliveryHTML = (
   report: VoiceTraceDeliveryReport,
   options: {

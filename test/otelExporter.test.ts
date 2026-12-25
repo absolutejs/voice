@@ -4,7 +4,6 @@ import {
   buildOTELSpanId,
   buildOTELTraceId,
   buildVoiceOTELPayload,
-  createVoiceOTELHTTPExporter,
 } from "../src/core/otelExporter";
 import type { StoredVoiceTraceEvent } from "../src/core/trace";
 
@@ -110,53 +109,5 @@ describe("buildVoiceOTELPayload", () => {
         (attr) => attr.key === "service.name",
       ),
     ).toEqual({ key: "service.name", value: { stringValue: "test-svc" } });
-  });
-});
-
-describe("createVoiceOTELHTTPExporter", () => {
-  test("POSTs OTLP JSON to the configured endpoint", async () => {
-    const captured: Array<{ body: unknown; url: string }> = [];
-    const exporter = createVoiceOTELHTTPExporter({
-      fetch: (async (url, init) => {
-        captured.push({
-          body: JSON.parse(init!.body as string),
-          url: typeof url === "string" ? url : url.toString(),
-        });
-        return new Response(null, { status: 200 });
-      }) as typeof fetch,
-      headers: { authorization: "Bearer xyz" },
-      url: "https://otlp.example.com/v1/traces",
-    });
-    const result = await exporter.export([
-      stageEvent(1_000, "s1", "t1", "speech_detected"),
-      stageEvent(2_000, "s1", "t1", "turn_committed"),
-    ]);
-    expect(result.ok).toBe(true);
-    expect(captured).toHaveLength(1);
-    expect(captured[0]!.url).toBe("https://otlp.example.com/v1/traces");
-    const body = captured[0]!.body as { resourceSpans: unknown[] };
-    expect(body.resourceSpans).toHaveLength(1);
-  });
-
-  test("short-circuits when there are no turn_latency events", async () => {
-    let calls = 0;
-    const exporter = createVoiceOTELHTTPExporter({
-      fetch: (async () => {
-        calls += 1;
-        return new Response(null, { status: 200 });
-      }) as typeof fetch,
-      url: "https://otlp.example.com/v1/traces",
-    });
-    const result = await exporter.export([
-      {
-        at: 1,
-        id: "x",
-        payload: {},
-        sessionId: "s",
-        type: "turn.assistant",
-      },
-    ]);
-    expect(result.ok).toBe(true);
-    expect(calls).toBe(0);
   });
 });

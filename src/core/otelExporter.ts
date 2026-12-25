@@ -201,32 +201,3 @@ export type VoiceOTELExporter = {
     events: StoredVoiceTraceEvent[],
   ) => Promise<{ ok: boolean; status?: number }>;
 };
-
-export const createVoiceOTELHTTPExporter = (
-  options: VoiceOTELExporterOptions,
-): VoiceOTELExporter => {
-  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
-
-  return {
-    export: async (events) => {
-      const spanSets = aggregateVoiceTurnLatencySpans(events);
-      if (spanSets.length === 0) {
-        return { ok: true };
-      }
-      const payload = buildVoiceOTELPayload(spanSets, {
-        resourceAttributes: options.resourceAttributes,
-        serviceName: options.serviceName,
-      });
-      const response = await fetchImpl(options.url, {
-        body: JSON.stringify(payload),
-        headers: {
-          "content-type": "application/json",
-          ...options.headers,
-        },
-        method: "POST",
-      });
-
-      return { ok: response.ok, status: response.status };
-    },
-  };
-};

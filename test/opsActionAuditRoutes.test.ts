@@ -3,7 +3,6 @@ import {
   createVoiceMemoryAuditEventStore,
   createVoiceMemoryTraceEventStore,
   buildVoiceOpsActionHistoryReport,
-  createVoiceOpsActionAuditRoutes,
   recordVoiceOpsActionAudit,
 } from "../src";
 
@@ -33,38 +32,6 @@ test("recordVoiceOpsActionAudit stores operator audit and trace evidence", async
       sessionId: "voice-ops-action-center",
     },
   ]);
-});
-
-test("createVoiceOpsActionAuditRoutes accepts action result posts", async () => {
-  const audit = createVoiceMemoryAuditEventStore();
-  const trace = createVoiceMemoryTraceEventStore();
-  const routes = createVoiceOpsActionAuditRoutes({ audit, trace });
-
-  const response = await routes.handle(
-    new Request("http://localhost/api/voice/ops-actions/audit", {
-      body: JSON.stringify({
-        actionId: "turn-latency.proof",
-        ok: false,
-        error: "proof failed",
-        ranAt: 456,
-        status: 500,
-      }),
-      headers: {
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-    }),
-  );
-
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ ok: true });
-  expect(await audit.list({ type: "operator.action" })).toMatchObject([
-    {
-      action: "turn-latency.proof",
-      outcome: "error",
-    },
-  ]);
-  expect(await trace.list({ type: "operator.action" })).toHaveLength(1);
 });
 
 test("buildVoiceOpsActionHistoryReport summarizes recent operator actions", async () => {

@@ -79,6 +79,7 @@ export type VoiceDataRetentionStores = {
 };
 
 export type VoiceDataRetentionPolicy = VoiceDataRetentionStores & {
+  synthetic?: true;
   audit?: VoiceAuditEventStore;
   auditDeliveries?: VoiceAuditSinkDeliveryStore;
   auditActor?: VoiceAuditActor;
@@ -391,6 +392,7 @@ const buildTraceRetentionReport = async (
   }
 
   const result = await pruneVoiceTraceEvents({
+    synthetic: options.synthetic,
     before: options.before,
     beforeOrAt: options.beforeOrAt,
     dryRun: options.dryRun,
@@ -413,6 +415,8 @@ const buildTraceRetentionReport = async (
 export const applyVoiceDataRetentionPolicy = async (
   options: VoiceDataRetentionPolicy,
 ): Promise<VoiceDataRetentionReport> => {
+  if (options.dryRun !== true && options.synthetic !== true)
+    throw Error("Fixture only");
   const dryRun = Boolean(options.dryRun);
   const scopes = options.scopes ?? allRetentionScopes;
   const reports = await Promise.all(
@@ -727,7 +731,7 @@ export const buildVoiceDataControlReport = async (
     retentionPlan,
     storage: buildStorageSurfaces(options),
     providerKeys: options.providerKeys ?? defaultProviderKeys,
-    zeroRetentionAvailable: true,
+    zeroRetentionAvailable: false,
   };
 };
 export const createVoiceZeroRetentionPolicy = (
@@ -1045,111 +1049,4 @@ const parseRetentionPolicyBody = (
         ? { sessionId: input.sessionId }
         : undefined,
   };
-};
-
-export const createVoiceDataControlRoutes = (
-  options: VoiceDataControlRoutesOptions,
-) => {
-  const path = options.path ?? "/data-control";
-  const title = options.title ?? "AbsoluteJS Voice Data Control";
-  const routes = new Elysia({
-    name: options.name ?? "absolutejs-voice-data-control",
-  });
-
-  routes.get(path, async ({ query }) => {
-    const report = await buildVoiceDataControlReport({
-      auditFilter: buildAuditFilterFromQuery(query),
-      ...options,
-      retention: buildRetentionPolicyFromQuery(query, options),
-    });
-
-    return new Response(renderVoiceDataControlHTML(report, { title }), {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        ...options.headers,
-      },
-    });
-  });
-  routes.get(`${path}.json`, async ({ query }) =>
-    buildVoiceDataControlReport({
-      auditFilter: buildAuditFilterFromQuery(query),
-      ...options,
-      retention: buildRetentionPolicyFromQuery(query, options),
-    }),
-  );
-  routes.get(`${path}.md`, async ({ query }) => {
-    const report = await buildVoiceDataControlReport({
-      auditFilter: buildAuditFilterFromQuery(query),
-      ...options,
-      retention: buildRetentionPolicyFromQuery(query, options),
-    });
-
-    return new Response(renderVoiceDataControlMarkdown(report, { title }), {
-      headers: {
-        "Content-Type": "text/markdown; charset=utf-8",
-        ...options.headers,
-      },
-    });
-  });
-  routes.post(`${path}/retention/plan`, async ({ body }) =>
-    buildVoiceDataRetentionPlan(parseRetentionPolicyBody(body, options, true)),
-  );
-  routes.post(`${path}/retention/apply`, async ({ body, set }) => {
-    const input =
-      body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-    if (input.confirm !== "apply-retention-policy") {
-      set.status = 400;
-
-      return {
-        error:
-          'Refusing to apply retention without confirm="apply-retention-policy". Use /retention/plan first.',
-      };
-    }
-
-    return applyVoiceDataRetentionPolicy(
-      parseRetentionPolicyBody(body, options, false),
-    );
-  });
-  routes.get(`${path}/audit.json`, async () =>
-    options.audit
-      ? exportVoiceAuditTrail({
-          redact: resolveDataControlRedaction(options.redact),
-          store: options.audit,
-        })
-      : { events: [], exportedAt: Date.now(), redacted: false },
-  );
-  routes.get(`${path}/audit.md`, async () => {
-    const events = options.audit ? await options.audit.list() : [];
-
-    return new Response(
-      renderVoiceAuditMarkdown(events, {
-        redact: resolveDataControlRedaction(options.redact),
-        title: `${title} Audit Export`,
-      }),
-      {
-        headers: {
-          "Content-Type": "text/markdown; charset=utf-8",
-          ...options.headers,
-        },
-      },
-    );
-  });
-  routes.get(`${path}/audit.html`, async () => {
-    const events = options.audit ? await options.audit.list() : [];
-
-    return new Response(
-      renderVoiceAuditHTML(events, {
-        redact: resolveDataControlRedaction(options.redact),
-        title: `${title} Audit Export`,
-      }),
-      {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          ...options.headers,
-        },
-      },
-    );
-  });
-
-  return routes;
 };

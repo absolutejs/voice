@@ -605,39 +605,3 @@ const readVoiceLiveOpsActionInput = async (
     tag: toStringValue(record.tag),
   };
 };
-
-export const createVoiceLiveOpsRoutes = (
-  options: VoiceLiveOpsRoutesOptions = {},
-) => {
-  const controller = createVoiceLiveOpsController(options);
-  const path = options.path ?? "/api/voice/live-ops/action";
-  const controlPath =
-    options.controlPath ?? "/api/voice/live-ops/control/:sessionId";
-
-  return new Elysia({
-    name: options.name ?? "absolutejs-voice-live-ops",
-  })
-    .post(path, async ({ request, set }) => {
-      try {
-        return await controller.perform(
-          await readVoiceLiveOpsActionInput(request),
-        );
-      } catch (error) {
-        set.status = 400;
-
-        return {
-          error: error instanceof Error ? error.message : String(error),
-          ok: false,
-        };
-      }
-    })
-    .get(controlPath, async ({ params }) => {
-      const { sessionId } = params as { sessionId: string };
-
-      return {
-        control: await controller.get(sessionId),
-        ok: true,
-        sessionId,
-      };
-    });
-};

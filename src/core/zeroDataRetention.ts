@@ -23,7 +23,7 @@ export type VoiceZeroDataRetentionPolicy = {
 
 export type CreateVoiceZeroDataRetentionPolicyOptions = {
   mode?: VoiceZeroDataRetentionMode;
-  /** Per-flag overrides; only meaningful with mode "custom" (or to relax "strict"). */
+  /** Per-flag overrides; only meaningful with mode "custom". */
   retain?: Partial<VoiceZeroDataRetentionRetainFlags>;
 };
 
@@ -50,12 +50,17 @@ export const createVoiceZeroDataRetentionPolicy = (
   options: CreateVoiceZeroDataRetentionPolicyOptions = {},
 ): VoiceZeroDataRetentionPolicy => {
   const mode = options.mode ?? "off";
+  if (
+    mode === "strict" &&
+    Object.values(options.retain ?? {}).some((v) => v !== false)
+  )
+    throw Error("Strict retention forbids content");
   const base =
     mode === "strict" ? RETAIN_NONE : mode === "off" ? RETAIN_ALL : RETAIN_ALL;
 
   return {
     mode,
-    retain: { ...base, ...(options.retain ?? {}) },
+    retain: Object.freeze({ ...base, ...(options.retain ?? {}) }),
   };
 };
 export const isVoiceZeroDataRetentionActive = (
@@ -67,6 +72,13 @@ export const scrubVoiceTraceForZeroDataRetention = (
   event: VoiceTraceEvent,
   policy: VoiceZeroDataRetentionPolicy,
 ): VoiceTraceEvent => {
+  if (policy.mode === "strict")
+    return {
+      at: event.at,
+      sessionId: event.sessionId,
+      type: event.type,
+      payload: { text: REDACTED },
+    };
   if (!isVoiceZeroDataRetentionActive(policy) || policy.retain.traceText) {
     return event;
   }
@@ -83,6 +95,18 @@ export const scrubVoiceTurnForZeroDataRetention = <TResult = unknown>(
   turn: VoiceTurnRecord<TResult>,
   policy: VoiceZeroDataRetentionPolicy,
 ): VoiceTurnRecord<TResult> => {
+  if (policy.mode === "strict")
+    return {
+      id: turn.id,
+      committedAt: turn.committedAt,
+      text: REDACTED,
+      assistantText: REDACTED,
+      transcripts: turn.transcripts.map(({ id, isFinal }) => ({
+        id,
+        isFinal,
+        text: REDACTED,
+      })),
+    };
   if (!isVoiceZeroDataRetentionActive(policy)) return turn;
   const scrubbed: VoiceTurnRecord<TResult> = {
     ...turn,

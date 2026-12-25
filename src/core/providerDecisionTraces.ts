@@ -376,58 +376,6 @@ export const createVoiceProviderDecisionTraceEvent = (
     type: "provider.decision",
   };
 };
-export const createVoiceProviderDecisionTraceRoutes = (
-  options: VoiceProviderDecisionTraceRoutesOptions,
-) => {
-  const path = options.path ?? "/api/voice/provider-decisions";
-  const htmlPath = options.htmlPath ?? "/voice/provider-decisions";
-  const markdownPath = options.markdownPath ?? "/voice/provider-decisions.md";
-  const headers = options.headers ?? {};
-  const title = options.title ?? "Provider Decision Traces";
-  const report = () => buildVoiceProviderDecisionTraceReport(options);
-  const app = new Elysia({
-    name: options.name ?? "voice-provider-decisions",
-  }).get(
-    path,
-    async () =>
-      new Response(JSON.stringify(await report(), null, 2), {
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-          ...headers,
-        },
-      }),
-  );
-
-  if (htmlPath !== false) {
-    app.get(htmlPath, async () => {
-      const body = options.render
-        ? await options.render(await report())
-        : renderVoiceProviderDecisionTraceHTML(await report(), title);
-
-      return new Response(body, {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          ...headers,
-        },
-      });
-    });
-  }
-
-  if (markdownPath !== false) {
-    app.get(
-      markdownPath,
-      async () =>
-        new Response(renderVoiceProviderDecisionTraceMarkdown(await report()), {
-          headers: {
-            "content-type": "text/markdown; charset=utf-8",
-            ...headers,
-          },
-        }),
-    );
-  }
-
-  return app;
-};
 export const listVoiceProviderDecisionTraces = (
   events: StoredVoiceTraceEvent[] | VoiceProviderDecisionTrace[],
 ): VoiceProviderDecisionTrace[] => {

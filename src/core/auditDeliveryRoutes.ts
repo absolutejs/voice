@@ -198,63 +198,6 @@ const renderEventList = (delivery: VoiceAuditSinkDeliveryRecord) =>
             `<li>${escapeHtml(event.type)} ${escapeHtml(event.action)} <small>${escapeHtml(event.id)}</small></li>`,
         )
         .join("")}</ul>`;
-
-export const createVoiceAuditDeliveryHTMLHandler =
-  (options: VoiceAuditDeliveryRoutesOptions) =>
-  async ({ query }: { query?: Record<string, string | undefined> }) => {
-    const report = await buildVoiceAuditDeliveryReport(
-      options,
-      resolveVoiceAuditDeliveryFilter(query, options.filter),
-    );
-    const body = await (options.render?.(report) ??
-      renderVoiceAuditDeliveryHTML(report, {
-        title: options.title,
-        workerPath: options.worker ? options.workerPath : false,
-      }));
-
-    return new Response(body, {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        ...options.headers,
-      },
-    });
-  };
-export const createVoiceAuditDeliveryJSONHandler =
-  (options: VoiceAuditDeliveryRoutesOptions) =>
-  async ({ query }: { query?: Record<string, string | undefined> }) =>
-    buildVoiceAuditDeliveryReport(
-      options,
-      resolveVoiceAuditDeliveryFilter(query, options.filter),
-    );
-export const createVoiceAuditDeliveryRoutes = (
-  options: VoiceAuditDeliveryRoutesOptions,
-) => {
-  const path = options.path ?? "/api/voice-audit-deliveries";
-  const htmlPath =
-    options.htmlPath === undefined ? "/audit/deliveries" : options.htmlPath;
-  const workerPath =
-    options.workerPath === undefined ? `${path}/drain` : options.workerPath;
-  const routes = new Elysia({
-    name: options.name ?? "absolutejs-voice-audit-deliveries",
-  }).get(path, createVoiceAuditDeliveryJSONHandler(options));
-
-  if (htmlPath !== false) {
-    routes.get(htmlPath, createVoiceAuditDeliveryHTMLHandler(options));
-  }
-
-  if (options.worker && workerPath !== false) {
-    routes.post(workerPath, async () => {
-      const result = await options.worker!.drain();
-
-      return {
-        ...result,
-        drainedAt: Date.now(),
-      } satisfies VoiceAuditDeliveryDrainReport;
-    });
-  }
-
-  return routes;
-};
 export const renderVoiceAuditDeliveryHTML = (
   report: VoiceAuditDeliveryReport,
   options: {

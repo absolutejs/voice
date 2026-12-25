@@ -72,7 +72,6 @@ export {
 } from "./core/audit";
 export {
   buildVoiceAuditTrailReport,
-  createVoiceAuditTrailRoutes,
   renderVoiceAuditTrailHTML,
   resolveVoiceAuditTrailFilter,
   summarizeVoiceAuditTrail,
@@ -86,22 +85,13 @@ export {
   renderVoiceAuditMarkdown,
 } from "./core/auditExport";
 export {
-  createVoiceAuditHTTPSink,
-  createVoiceAuditS3Sink,
   createVoiceAuditSinkDeliveryId,
   createVoiceAuditSinkDeliveryRecord,
-  createVoiceAuditSinkDeliveryWorker,
-  createVoiceAuditSinkDeliveryWorkerLoop,
-  createVoiceAuditSinkStore,
   createVoiceMemoryAuditSinkDeliveryStore,
-  deliverVoiceAuditEventsToSinks,
   summarizeVoiceAuditSinkDeliveries,
 } from "./core/auditSinks";
 export {
   buildVoiceAuditDeliveryReport,
-  createVoiceAuditDeliveryHTMLHandler,
-  createVoiceAuditDeliveryJSONHandler,
-  createVoiceAuditDeliveryRoutes,
   renderVoiceAuditDeliveryHTML,
   resolveVoiceAuditDeliveryFilter,
 } from "./core/auditDeliveryRoutes";
@@ -176,7 +166,6 @@ export type {
 } from "./core/realtimeProviderContracts";
 export {
   buildVoiceDiagnosticsMarkdown,
-  createVoiceDiagnosticsRoutes,
   resolveVoiceDiagnosticsTraceFilter,
 } from "./core/diagnosticsRoutes";
 export {
@@ -268,18 +257,10 @@ export {
 export {
   buildVoiceDeliverySinkReport,
   createVoiceDeliverySinkDescriptor,
-  createVoiceDeliverySinkPair,
-  createVoiceDeliverySinkRoutes,
-  createVoiceFileDeliverySink,
-  createVoicePostgresDeliverySink,
-  createVoiceS3DeliverySink,
-  createVoiceSQLiteDeliverySink,
-  createVoiceWebhookDeliverySink,
   renderVoiceDeliverySinkHTML,
 } from "./core/deliverySinkRoutes";
 export {
   buildVoiceOpsActionHistoryReport,
-  createVoiceOpsActionAuditRoutes,
   recordVoiceOpsActionAudit,
   renderVoiceOpsActionHistoryHTML,
 } from "./core/opsActionAuditRoutes";
@@ -379,12 +360,10 @@ export {
 export {
   buildVoiceSessionSnapshot,
   buildVoiceSessionSnapshotStatus,
-  createVoiceSessionSnapshotRoutes,
   parseVoiceSessionSnapshot,
 } from "./core/sessionSnapshot";
 export {
   buildVoiceCallDebuggerReport,
-  createVoiceCallDebuggerRoutes,
   renderVoiceCallDebuggerHTML,
   resolveLatestVoiceCallDebuggerSessionId,
 } from "./core/callDebugger";
@@ -469,7 +448,6 @@ export type {
 export {
   buildVoiceProviderDecisionTraceReport,
   createVoiceProviderDecisionTraceEvent,
-  createVoiceProviderDecisionTraceRoutes,
   listVoiceProviderDecisionTraces,
   renderVoiceProviderDecisionTraceHTML,
   renderVoiceProviderDecisionTraceMarkdown,
@@ -618,7 +596,6 @@ export {
   assertVoiceLiveOpsEvidence,
   buildVoiceLiveOpsControlState,
   createVoiceLiveOpsController,
-  createVoiceLiveOpsRoutes,
   createVoiceMemoryLiveOpsControlStore,
   evaluateVoiceLiveOpsControlEvidence,
   evaluateVoiceLiveOpsEvidence,
@@ -641,9 +618,6 @@ export type {
 } from "./core/liveOps";
 export {
   buildVoiceDeliveryRuntimeReport,
-  createVoiceDeliveryRuntime,
-  createVoiceDeliveryRuntimePresetConfig,
-  createVoiceDeliveryRuntimeRoutes,
   renderVoiceDeliveryRuntimeHTML,
 } from "./core/deliveryRuntime";
 export {
@@ -657,7 +631,6 @@ export {
   buildVoiceIncidentRecoveryTrendSLOReadinessCheck,
   buildVoiceIncidentRecoveryTrendReport,
   buildVoiceIncidentTimelineReport,
-  createVoiceIncidentTimelineRoutes,
   renderVoiceIncidentRecoveryOutcomeHTML,
   renderVoiceIncidentRecoveryTrendHTML,
   renderVoiceIncidentRecoveryTrendMarkdown,
@@ -669,7 +642,6 @@ export {
   assertVoiceDataControlEvidence,
   buildVoiceDataControlReport,
   buildVoiceDataRetentionPlan,
-  createVoiceDataControlRoutes,
   createVoiceZeroRetentionPolicy,
   evaluateVoiceDataControlEvidence,
   renderVoiceDataControlHTML,
@@ -788,12 +760,6 @@ export {
   validateVoiceWorkflowRouteResult,
 } from "./core/workflowContract";
 export {
-  createVoiceSessionListRoutes,
-  createVoiceSessionReplayHTMLHandler,
-  createVoiceSessionReplayJSONHandler,
-  createVoiceSessionReplayRoutes,
-  createVoiceSessionsHTMLHandler,
-  createVoiceSessionsJSONHandler,
   renderVoiceSessionsHTML,
   summarizeVoiceProviderFallbackRecovery,
   summarizeVoiceSessions,
@@ -1013,7 +979,6 @@ export {
   buildOTELSpanId,
   buildOTELTraceId,
   buildVoiceOTELPayload,
-  createVoiceOTELHTTPExporter,
 } from "./core/otelExporter";
 export type {
   VoiceOTELAttribute,
@@ -1154,13 +1119,6 @@ export type {
   VoiceReplayTimelineHTMXInput,
   VoiceReplayTimelineRenderer,
 } from "./client/htmxDashboardRenderers";
-export {
-  createVoiceCostDashboardHTMXRoute,
-  createVoiceHTMXDashboardRoutes,
-  createVoiceHTMXDashboardRoutesFromStores,
-  createVoiceLiveCallViewerHTMXRoute,
-  createVoiceReplayTimelineHTMXRoute,
-} from "./core/htmxDashboardRoutes";
 export type {
   CreateVoiceHTMXDashboardRoutesFromStoresOptions,
   VoiceHTMXCostDashboardRoutesOptions,
@@ -1477,7 +1435,6 @@ export {
 } from "./core/operationsRecord";
 export {
   buildVoiceSessionObservabilityReport,
-  createVoiceSessionObservabilityRoutes,
   assertVoiceSessionObservabilityEvidence,
   evaluateVoiceSessionObservabilityEvidence,
   renderVoiceSessionObservabilityHTML,
@@ -1507,9 +1464,6 @@ export {
   createVoiceObservabilityExportSchema,
   createVoiceFileObservabilityExportDeliveryReceiptStore,
   createVoiceMemoryObservabilityExportDeliveryReceiptStore,
-  createVoiceObservabilityExportRoutes,
-  createVoiceObservabilityExportReplayRoutes,
-  deliverVoiceObservabilityExport,
   evaluateVoiceObservabilityExportDeliveryEvidence,
   evaluateVoiceObservabilityExportReplayEvidence,
   loadVoiceObservabilityExportReplaySource,
@@ -1530,7 +1484,6 @@ export {
 export {
   buildVoiceIncidentBundle,
   createStoredVoiceIncidentBundleArtifact,
-  createVoiceIncidentBundleRoutes,
   createVoiceMemoryIncidentBundleStore,
   pruneVoiceIncidentBundleArtifacts,
   saveVoiceIncidentBundleArtifact,
@@ -1561,17 +1514,13 @@ export {
   buildVoiceTraceReplay,
   createVoiceMemoryTraceSinkDeliveryStore,
   createVoiceProfileTraceTagger,
-  createVoiceTraceHTTPSink,
-  createVoiceTraceS3Sink,
   createVoiceMemoryTraceEventStore,
   createVoiceProofTraceStore,
   createVoiceScopedTraceEventStore,
   createVoiceTraceSinkDeliveryId,
   createVoiceTraceSinkDeliveryRecord,
-  createVoiceTraceSinkStore,
   createVoiceTraceEvent,
   createVoiceTraceEventId,
-  deliverVoiceTraceEventsToSinks,
   evaluateVoiceTrace,
   exportVoiceTrace,
   filterVoiceTraceEvents,
@@ -1587,14 +1536,10 @@ export {
 } from "./core/trace";
 export {
   buildVoiceTraceDeliveryReport,
-  createVoiceTraceDeliveryHTMLHandler,
-  createVoiceTraceDeliveryJSONHandler,
-  createVoiceTraceDeliveryRoutes,
   renderVoiceTraceDeliveryHTML,
   resolveVoiceTraceDeliveryFilter,
 } from "./core/traceDeliveryRoutes";
 export {
-  createVoiceTraceTimelineRoutes,
   renderVoiceTraceTimelineHTML,
   renderVoiceTraceTimelineSessionHTML,
   summarizeVoiceTraceTimeline,
@@ -1685,8 +1630,6 @@ export {
   createVoiceRedisIdempotencyStore,
   createVoiceRedisTelephonyWebhookIdempotencyStore,
   createVoiceRedisTaskLeaseCoordinator,
-  createVoiceTraceSinkDeliveryWorker,
-  createVoiceTraceSinkDeliveryWorkerLoop,
   createVoiceWebhookDeliveryWorker,
   createVoiceWebhookDeliveryWorkerLoop,
   summarizeVoiceHandoffDeliveries,
@@ -1759,7 +1702,6 @@ export { resolveVoiceOpsPreset } from "./core/opsPresets";
 export { resolveVoiceOutcomeRecipe } from "./core/outcomeRecipes";
 export {
   buildVoicePostCallAnalysisReport,
-  createVoicePostCallAnalysisRoutes,
   renderVoicePostCallAnalysisMarkdown,
 } from "./core/postCallAnalysis";
 export {
@@ -3269,3 +3211,4 @@ export {
   type CallContract,
   type CarrierOperations,
 } from "./telephony/carrierOps";
+export * from "./core/managedDiagnostics";
