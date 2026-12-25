@@ -160,6 +160,7 @@ test("parseVoiceTelephonyWebhookEvent normalizes Twilio-style form payloads", ()
 test("createVoiceTelephonyWebhookHandler resolves and applies session outcomes", async () => {
   const calls: string[] = [];
   const handler = createVoiceTelephonyWebhookHandler({
+    synthetic: true,
     apply: true,
     getSessionHandle: ({ sessionId }) => {
       calls.push(`session:${sessionId}`);
@@ -197,6 +198,7 @@ test("createVoiceTelephonyWebhookHandler resolves and applies session outcomes",
 
 test("createVoiceTelephonyWebhookRoutes exposes webhook decisions", async () => {
   const routes = createVoiceTelephonyWebhookRoutes({
+    synthetic: true,
     path: "/carrier",
     provider: "twilio",
   });
@@ -258,6 +260,7 @@ test("verifyVoiceTwilioWebhookSignature validates signed form callbacks", async 
 
 test("createVoiceTelephonyWebhookRoutes rejects invalid signed requests before applying", async () => {
   const routes = createVoiceTelephonyWebhookRoutes({
+    synthetic: true,
     apply: true,
     getSessionHandle: () => {
       throw new Error("should not resolve session on invalid signature");
@@ -304,6 +307,7 @@ test("createVoiceTelephonyWebhookHandler accepts valid signed Twilio callbacks",
     url,
   });
   const handler = createVoiceTelephonyWebhookHandler({
+    synthetic: true,
     provider: "twilio",
     signingSecret: "twilio-secret",
     verificationUrl: url,
@@ -331,6 +335,7 @@ test("createVoiceTelephonyWebhookHandler dedupes provider retries before applyin
   const calls: string[] = [];
   const store = createMemoryVoiceTelephonyWebhookIdempotencyStore();
   const handler = createVoiceTelephonyWebhookHandler({
+    synthetic: true,
     apply: true,
     getSessionHandle: () =>
       ({
@@ -374,6 +379,7 @@ test("createVoiceTelephonyWebhookHandler dedupes provider retries before applyin
 test("createVoiceTelephonyWebhookHandler supports custom idempotency keys", async () => {
   const store = createMemoryVoiceTelephonyWebhookIdempotencyStore();
   const handler = createVoiceTelephonyWebhookHandler({
+    synthetic: true,
     idempotency: {
       key: ({ body }) =>
         `custom:${(body as Record<string, unknown>).providerEventId}`,

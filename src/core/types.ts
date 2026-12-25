@@ -1642,7 +1642,10 @@ export type VoicePluginConfig<
     import("./telephonyMediaRoutes").VoiceTelephonyMediaRoutesOptions
   >;
   telephonyWebhook?: VoiceSurfaceConfig<
-    import("./telephonyOutcome").VoiceTelephonyWebhookRoutesOptions
+    | (import("./telephonyOutcome").VoiceTelephonyWebhookRoutesOptions & {
+        synthetic: true;
+      })
+    | { inbound: import("../telephony/inbound").ManagedInbound }
   >;
   telephonyWebhookSecurity?: VoiceSurfaceConfig<
     import("../telephony/security").VoiceTelephonyWebhookSecurityRoutesOptions

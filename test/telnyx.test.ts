@@ -184,6 +184,7 @@ test("createTelnyxVoiceResponse emits TeXML stream response", () => {
 test("createTelnyxVoiceRoutes exposes TeXML and webhook outcome routes", async () => {
   const decisions: Array<{ action: string; provider?: string }> = [];
   const routes = createTelnyxVoiceRoutes({
+    synthetic: true,
     texml: {
       path: "/voice/telnyx",
       streamUrl: "wss://voice.example.test/voice/telnyx/stream",
@@ -354,6 +355,7 @@ test("createTelnyxVoiceRoutes rejects replayed event ids before webhook decision
   const { headers, publicKey } = await createSignedTelnyxRequestParts(body);
   let decisions = 0;
   const routes = createTelnyxVoiceRoutes({
+    synthetic: true,
     webhook: {
       eventStore: createMemoryVoiceTelnyxWebhookEventStore(),
       onDecision: () => {
@@ -383,6 +385,7 @@ test("createTelnyxVoiceRoutes rejects replayed event ids before webhook decision
 
 test("createTelnyxVoiceRoutes exposes setup and smoke reports that satisfy the shared contract", async () => {
   const routes = createTelnyxVoiceRoutes({
+    synthetic: true,
     setup: {
       path: "/voice/telnyx/setup",
       requiredEnv: {

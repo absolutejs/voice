@@ -297,6 +297,7 @@ test("Redis Plivo webhook nonce store uses SET NX for replay claims", async () =
 test("createPlivoVoiceRoutes exposes answer XML and webhook outcome routes", async () => {
   const decisions: Array<{ action: string; provider?: string }> = [];
   const routes = createPlivoVoiceRoutes({
+    synthetic: true,
     answer: {
       path: "/voice/plivo",
       response: {
@@ -370,6 +371,7 @@ test("createPlivoVoiceRoutes exposes answer XML and webhook outcome routes", asy
 
 test("createPlivoVoiceRoutes exposes setup and smoke reports that satisfy the shared contract", async () => {
   const routes = createPlivoVoiceRoutes({
+    synthetic: true,
     answer: {
       path: "/voice/plivo",
       streamUrl: "wss://voice.example.test/voice/plivo/stream",

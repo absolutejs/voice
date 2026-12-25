@@ -175,6 +175,7 @@ test("Telnyx media bridge adapts provider websocket events to the voice session"
       },
     },
     {
+      synthetic: true,
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({ assistantText: "Copy that." }),
@@ -236,6 +237,7 @@ test("Plivo media bridge sends playAudio and checkpoint events for outbound voic
       },
     },
     {
+      synthetic: true,
       context: {},
       onComplete: async () => {},
       onTurn: async () => ({ assistantText: "Copy that." }),

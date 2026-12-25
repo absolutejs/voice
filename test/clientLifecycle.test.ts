@@ -818,7 +818,7 @@ test("reconnect preparation timeout aborts the hook and exhausts normally", asyn
   connection.subscribe((message) => {
     if (message.type === "error") errors.push(message.message);
   });
-  await new Promise((resolve) => setTimeout(resolve, 15));
+  for (let tick = 0; tick < 100 && !errors.length; tick++) await Bun.sleep(5);
 
   expect(preparationAborted).toBe(true);
   expect(errors).toEqual([

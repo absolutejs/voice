@@ -6,6 +6,34 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require verified callback claims, single-use media grants and supervised carrier reconciliation.",
+					"symbols": [
+						"TwilioMediaStreamBridgeOptions",
+						"VoicePluginConfig",
+						"managedVoiceCampaigns",
+						"createVoicePhoneAgent",
+						"createVoiceTelephonyWebhookHandler",
+						"createVoiceTelephonyWebhookRoutes",
+						"createTwilioVoiceRoutes",
+						"createTelnyxVoiceRoutes",
+						"createPlivoVoiceRoutes",
+						"createTwilioMediaStreamBridge",
+						"createTelnyxMediaStreamBridge",
+						"createPlivoMediaStreamBridge"
+					],
+					"migration": {
+						"instruction": "Stop legacy handlers and review replay fences offline. Pass managedVoiceInbound as inbound. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.6.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require a protected campaign authority, supervised reconciliation and authenticated carrier evidence.",
 					"symbols": [
 						"managedVoiceCampaigns",

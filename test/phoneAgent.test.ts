@@ -12,6 +12,7 @@ import {
 
 test("createVoicePhoneAgent mounts carrier routes and exposes setup readiness", async () => {
   const phoneAgent = createVoicePhoneAgent({
+    synthetic: true,
     carriers: [
       {
         name: "primary telnyx",
@@ -106,6 +107,7 @@ test("createVoicePhoneAgent mounts carrier routes and exposes setup readiness", 
 
 test("evaluateVoicePhoneAssistantEvidence gates carrier setup and dialer proof", async () => {
   const phoneAgent = createVoicePhoneAgent({
+    synthetic: true,
     carriers: [
       {
         options: {
@@ -201,6 +203,7 @@ test("evaluateVoicePhoneAssistantEvidence gates carrier setup and dialer proof",
 
 test("evaluateVoicePhoneCallControlEvidence gates concrete lifecycle outcomes", async () => {
   const phoneAgent = createVoicePhoneAgent({
+    synthetic: true,
     carriers: [
       {
         options: {
@@ -317,6 +320,7 @@ test("evaluateVoicePhoneCallControlEvidence gates concrete lifecycle outcomes", 
 
 test("createVoicePhoneAgent renders the setup report as HTML", async () => {
   const phoneAgent = createVoicePhoneAgent({
+    synthetic: true,
     carriers: [
       {
         options: {
@@ -394,6 +398,7 @@ test("createVoicePhoneAgent can mount production smoke contract routes", async (
     ),
   ]);
   const phoneAgent = createVoicePhoneAgent({
+    synthetic: true,
     carriers: [
       {
         options: {

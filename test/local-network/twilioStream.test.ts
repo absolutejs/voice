@@ -11,6 +11,7 @@ test("Twilio streams verify the upgrade request before opening a voice session",
     .digest("base64");
   const sessions: string[] = [];
   const app = createTwilioVoiceRoutes({
+    synthetic: true,
     security: {
       authToken,
       expectedAccountSid: accountSid,
