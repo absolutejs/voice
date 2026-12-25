@@ -6,6 +6,7 @@ import {
   managedVoiceCampaigns,
   postgresCampaignLedger,
   voiceCarrierGateway,
+  syntheticCampaignGateway,
   type CampaignCall,
   type CampaignHost,
 } from "../src/core/managedCampaigns";
@@ -109,7 +110,7 @@ async function fixture(carrier: "twilio" | "telnyx" | "plivo" = "twilio") {
       : carrier === "plivo"
         ? crypto.randomUUID()
         : "v3:abc123456789";
-  const gateway = voiceCarrierGateway({
+  const gateway = syntheticCampaignGateway({
     ...c,
     carrier,
     bindingAllInCeiling: true,
@@ -176,6 +177,7 @@ async function fixture(carrier: "twilio" | "telnyx" | "plivo" = "twilio") {
   const host: CampaignHost<import("bun").TransactionSQL> = {
     ledger,
     gateway,
+    operations: { overdueMs: 1000, alert: async () => {} },
     maxConcurrent: 2,
     maxStartsPerMinute: 10,
     identity: async () => ({ tenant, actor: "reviewer" }),
@@ -195,10 +197,66 @@ async function fixture(carrier: "twilio" | "telnyx" | "plivo" = "twilio") {
   };
   const app = managedVoiceCampaigns(host);
   await app.adopt(inventory, proof);
+  const enroll = async (call: CampaignCall) => {
+    const { to, recipient, purpose, expires, zone, startHour, endHour } = call;
+    await app.change(
+      await app.policyRevision(),
+      {
+        kind: "consent",
+        to,
+        recipient,
+        purpose,
+        expires,
+        zone,
+        startHour,
+        endHour,
+        version: call.consentRevision,
+        allowed: true,
+      },
+      proof,
+    );
+    await app.change(
+      await app.policyRevision(),
+      { kind: "dnc", to, blocked: false, expires },
+      proof,
+    );
+    await app.change(
+      await app.policyRevision(),
+      { kind: "grant", call },
+      proof,
+    );
+  };
+  const terms = {
+    kind: "terms" as const,
+    version: c.terms,
+    account,
+    route: carrier,
+    from: c.from,
+    instructions: c.instructions,
+    budget: c.budget,
+    period: c.period,
+    maximumSeconds: c.maximumSeconds,
+    maximumMicros: c.maximumMicros,
+    expires: c.expires,
+    bindingAllInUSD: true as const,
+  };
+  await app.change(0, terms, proof);
+  await enroll(c);
   const restart = () => managedVoiceCampaigns(host);
   const budget = () =>
     db`SELECT status,actual FROM billing_provider.requests WHERE scope=${tenant}`;
-  return { db, c, state, app, providerId, restart, budget, host };
+  return {
+    db,
+    c,
+    state,
+    app,
+    providerId,
+    restart,
+    budget,
+    host,
+    enroll,
+    terms,
+  };
 }
 for (const carrier of ["twilio", "telnyx", "plivo"] as const)
   pg(
@@ -309,7 +367,7 @@ pg("durable approval fence on reviewed no effect", async () => {
 pg(
   "cancellation signals the in-flight worker and blocks the next recipient",
   async () => {
-    const { db, app, c, host, restart } = await fixture();
+    const { db, app, c, host, restart, enroll } = await fixture();
     try {
       const started = Promise.withResolvers<void>();
       let count = 0;
@@ -322,13 +380,15 @@ pg(
         return { providerId: "CA" + "b".repeat(32), requestDigest: digest };
       };
       await app.enqueue(c);
-      await app.enqueue({
+      const second = {
         ...c,
         to: "+12025550114",
         recipient: "two",
         key: "two",
         grant: "two",
-      });
+      };
+      await enroll(second);
+      await app.enqueue(second);
       const sent = app.dispatch(c.key);
       await started.promise;
       await restart().cancel(c.campaign);
@@ -369,7 +429,8 @@ pg("a closed local window or exhausted budget cannot start calls", async () => {
     await expect(
       app.enqueue({ ...c, startHour: h, endHour: h + 1 }),
     ).rejects.toThrow();
-    await app.enqueue({ ...c, maximumMicros: 201 });
+    await db`UPDATE billing_provider.policies SET max_micros=50 WHERE scope=${c.tenant}`;
+    await app.enqueue(c);
     await expect(app.dispatch(c.key)).rejects.toThrow();
     expect((await budget()).length).toBe(0);
     expect(state.calls).toBe(0);
@@ -377,3 +438,334 @@ pg("a closed local window or exhausted budget cannot start calls", async () => {
     await db.close();
   }
 });
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+for (const carrier of ["twilio", "telnyx", "plivo"] as const)
+  pg(carrier + " signed callbacks and independent final evidence", async () => {
+    const { host, c, providerId, db, budget } = await fixture(carrier);
+    try {
+      const webhookURL = "https://voice.example.invalid/hooks/" + carrier;
+      const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+      const callId = carrier === "twilio" ? providerId : crypto.randomUUID();
+      let posts = 0,
+        reads = 0,
+        lie = true;
+      host.gateway = voiceCarrierGateway({
+        ...c,
+        carrier,
+        credential: "test",
+        bindingAllInCeiling: true,
+        webhookURL,
+        synthetic: true,
+        publicKey: publicKey
+          .export({ format: "der", type: "spki" })
+          .subarray(-32)
+          .toString("base64"),
+        plivoMapping: async () => callId,
+        statement: async (_, r) => ({
+          ...r,
+          tenant: c.tenant,
+          terms: c.terms,
+          route: carrier,
+          account: c.account,
+          from: c.from,
+          to: c.to,
+          currency: "USD",
+          allCharges: true,
+          callId,
+          status: "completed",
+          actualMicros: 35,
+          carrierMicros: 25,
+          verifiedAt: Date.now(),
+          evidence: "all charges",
+          seconds: 4,
+          hangupCause: "End Of XML Instructions",
+        }),
+        async transport(url, init) {
+          expect(init.redirect).toBe("error");
+          if (init.method === "GET") {
+            reads++;
+            const seconds = lie ? 5 : 4;
+            return Response.json({
+              sid: providerId,
+              account_sid: c.account,
+              from: c.from,
+              to: c.to,
+              direction: "outbound-api",
+              status: "completed",
+              duration: String(seconds),
+              price: "-0.000025",
+              price_unit: "USD",
+              call_uuid: callId,
+              call_direction: "outbound",
+              from_number: c.from.slice(1),
+              to_number: c.to.slice(1),
+              call_duration: seconds,
+              total_amount: "0.000025",
+              hangup_cause_name: "End Of XML Instructions",
+              data: {
+                call_control_id: providerId,
+                call_leg_id: callId,
+                is_alive: false,
+                call_duration: seconds,
+              },
+            });
+          }
+          posts++;
+          expect(decodeURIComponent(String(init.body))).toContain(webhookURL);
+          return Response.json({
+            sid: providerId,
+            from: c.from,
+            to: c.to,
+            account_sid: c.account,
+            request_uuid: providerId,
+            data: { call_control_id: providerId },
+          });
+        },
+      });
+      const app = managedVoiceCampaigns(host);
+      await app.enqueue(c);
+      await app.dispatch(c.key);
+      function hook(tamper = false, conflict = false) {
+        const nonce = "nonce123",
+          stamp = String(Math.floor(Date.now() / 1000));
+        const twilio = carrier === "twilio";
+        const form = new URLSearchParams(
+          twilio
+            ? {
+                AccountSid: c.account,
+                CallSid: providerId,
+                SequenceNumber: "1",
+                CallStatus: conflict ? "busy" : "completed",
+              }
+            : {
+                RequestUUID: providerId,
+                CallUUID: callId,
+                CallStatus: conflict ? "busy" : "completed",
+              },
+        );
+        const params = [...form.keys()]
+          .sort()
+          .map((k) => k + form.get(k))
+          .join("");
+        const headers = new Headers({
+          "content-type": "application/x-www-form-urlencoded",
+        });
+        let body = form.toString();
+        if (carrier === "telnyx") {
+          headers.set("content-type", "application/json");
+          body = JSON.stringify({
+            data: {
+              id: "evt",
+              event_type: conflict ? "call.initiated" : "call.hangup",
+              payload: { call_control_id: providerId },
+            },
+          });
+          headers.set("telnyx-timestamp", stamp);
+          headers.set(
+            "telnyx-signature-ed25519",
+            sign(null, Buffer.from(stamp + "|" + body), privateKey).toString(
+              "base64",
+            ),
+          );
+        } else if (twilio)
+          headers.set(
+            "x-twilio-signature",
+            createHmac("sha1", "test")
+              .update(webhookURL + params)
+              .digest("base64"),
+          );
+        else {
+          headers.set("x-plivo-signature-v3-nonce", nonce);
+          headers.set(
+            "x-plivo-signature-v3",
+            createHmac("sha256", "test")
+              .update(webhookURL + "." + params + "." + nonce)
+              .digest("base64"),
+          );
+        }
+        return new Request(webhookURL, {
+          method: "POST",
+          headers,
+          body: body + (tamper ? "x" : ""),
+        });
+      }
+      await expect(app.ingest(hook(true))).rejects.toThrow();
+      expect((await app.ingest(hook())).duplicate).toBe(false);
+      expect((await managedVoiceCampaigns(host).ingest(hook())).duplicate).toBe(
+        true,
+      );
+      await expect(app.ingest(hook(false, true))).rejects.toThrow();
+      expect((await budget())[0].status).toBe("reserved");
+      await expect(app.reconcile(c.key)).rejects.toThrow();
+      lie = false;
+      const task = app.scheduleTask(c.tenant, "jobs");
+      const slot = {
+        tenant: c.tenant,
+        id: "jobs",
+        configuration: "v1",
+        generation: 1,
+        key: "work",
+        due: Date.now(),
+        expires: c.expires,
+      };
+      const dispatch = {
+        ...slot,
+        input: await task.prepare(slot),
+        signal: new AbortController().signal,
+        authorize: async () => {},
+      };
+      expect(await task.lookup(dispatch)).toBe("unknown");
+      await task.execute(dispatch);
+      expect(await task.lookup(dispatch)).toBe("complete");
+      expect((await app.inspect(c.key))?.stage).toBe("settled");
+      expect(Number((await budget())[0].actual)).toBe(35);
+      expect(posts).toBe(1);
+      expect(reads).toBe(2);
+    } finally {
+      await db.close();
+    }
+  });
+pg(
+  "withdrawal stops only affected active calls, blocks stale grants and survives restart",
+  async () => {
+    const { app, c, state, enroll, restart, db, host } = await fixture();
+    try {
+      const second = {
+        ...c,
+        recipient: "second",
+        key: "two",
+        grant: "two",
+        to: "+12025550199",
+      };
+      await enroll(second);
+      await app.enqueue(c);
+      await app.enqueue(second);
+      await app.dispatch(c.key);
+      const rev = await app.policyRevision();
+      const block = {
+        kind: "dnc" as const,
+        to: c.to,
+        blocked: true,
+        expires: c.expires,
+      };
+      await app.change(rev, block, proof);
+      expect(state.stops).toBe(1);
+      expect((await restart().inspect("two"))?.stage).toBe("queued");
+      await expect(
+        app.change(rev, { ...block, blocked: false }, proof),
+      ).rejects.toThrow();
+      await expect(
+        app.change(
+          rev + 1,
+          { kind: "grant", call: { ...c, grant: "next", key: "next" } },
+          proof,
+        ),
+      ).rejects.toThrow();
+      const incidents: string[] = [];
+      host.operations.alert = async (i) => {
+        incidents.push(i.reason);
+      };
+      state.final = false;
+      await restart().sweep(c.tenant);
+      expect(incidents).toEqual(["termination"]);
+      state.final = true;
+      await restart().sweep(c.tenant);
+      expect((await app.inspect(c.key))?.stage).toBe("settled");
+      expect(state.stops).toBe(1);
+      expect(state.calls).toBe(1);
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg(
+  "revision conflicts, immutable pricing, expired approval and permanent cancellation",
+  async () => {
+    const { db, c, app, terms, restart, state } = await fixture();
+    try {
+      await app.enqueue(c);
+      const rev = await app.policyRevision();
+      await expect(
+        app.change(rev, { ...terms, maximumMicros: 80 }, proof),
+      ).rejects.toThrow();
+      await expect(
+        app.change(rev, { ...terms, version: "expired", expires: 1 }, proof),
+      ).rejects.toThrow();
+      const results = await Promise.allSettled(
+        [app, restart()].map((worker) =>
+          worker.change(
+            rev,
+            {
+              kind: "revoke-terms",
+              account: c.account,
+              route: terms.route,
+              version: c.terms,
+            },
+            proof,
+          ),
+        ),
+      );
+      expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      expect((await restart().dispatch(c.key)).stage).toBe("canceled");
+      expect(state.calls).toBe(0);
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg(
+  "upgrade requires exact reviewed inventory and never revives legacy queued work",
+  async () => {
+    const { app, c, host, db, state } = await fixture();
+    try {
+      await app.enqueue(c);
+      await host.ledger.transaction(c.tenant, async (_tx, _budget, s, save) => {
+        delete s!.operations;
+        save(s!);
+      });
+      await expect(app.dispatch(c.key)).rejects.toThrow();
+      const inventory = await app.upgradeInventory();
+      await expect(
+        app.upgrade({ writersStopped: true, digest: "a".repeat(64) }, proof),
+      ).rejects.toThrow();
+      await app.upgrade(
+        { writersStopped: true, digest: inventory.digest },
+        proof,
+      );
+      expect((await app.dispatch(c.key)).stage).toBe("canceled");
+      await expect(
+        app.upgrade({ writersStopped: true, digest: inventory.digest }, proof),
+      ).rejects.toThrow();
+      expect(state.calls).toBe(0);
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg(
+  "consent withdrawal cancels queued work even after a later opt-in",
+  async () => {
+    const { app, c, db, state } = await fixture();
+    try {
+      await app.enqueue(c);
+      const { to, recipient, purpose, expires, zone, startHour, endHour } = c;
+      const p = {
+        kind: "consent" as const,
+        to,
+        recipient,
+        purpose,
+        expires,
+        zone,
+        startHour,
+        endHour,
+      };
+      await app.change(4, { ...p, version: "v2", allowed: false }, proof);
+      await app.change(5, { ...p, version: "v3", allowed: true }, proof);
+      expect(await app.decisions(4)).toHaveLength(2);
+      expect((await app.dispatch(c.key)).stage).toBe("canceled");
+      expect(state.calls).toBe(0);
+    } finally {
+      await db.close();
+    }
+  },
+);

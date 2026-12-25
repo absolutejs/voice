@@ -1,4 +1,10 @@
-import { createHash } from "node:crypto";
+import {
+  createHash,
+  createPublicKey,
+  createHmac,
+  verify,
+  timingSafeEqual,
+} from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 import { createProviderBudget } from "@absolutejs/billing/provider-budget";
 
@@ -51,6 +57,7 @@ type Entry = {
   terminationRequested?: boolean;
 };
 type State = {
+  operations?: History;
   entries: Entry[];
   closed: string[];
   inventory: { digest: string; keys: string[]; review: Review };
@@ -164,6 +171,9 @@ export function postgresCampaignLedger(
 }
 
 type Operation =
+  | "policy"
+  | "webhook"
+  | "supervise"
   | "adopt"
   | "enqueue"
   | "dispatch"
@@ -217,6 +227,7 @@ export interface CampaignHost<T> {
     proof: Review,
   ): Promise<boolean>;
   gateway: CampaignGateway;
+  operations: VoiceOperations;
   maxConcurrent: number;
   maxStartsPerMinute: number;
 }
@@ -290,8 +301,255 @@ function authorized(c: CampaignCall, d: string) {
 function ending(c: CampaignCall, r: CampaignReceipt) {
   return authorized(c, hash(r));
 }
+export type CampaignPolicy =
+  | {
+      kind: "consent";
+      to: string;
+      recipient: string;
+      purpose: string;
+      version: string;
+      allowed: boolean;
+      expires: number;
+      zone: string;
+      startHour: number;
+      endHour: number;
+    }
+  | { kind: "dnc"; to: string; blocked: boolean; expires: number }
+  | {
+      kind: "terms";
+      account: string;
+      route: Carrier;
+      version: string;
+      from: string;
+      instructions: string;
+      budget: string;
+      period: string;
+      maximumSeconds: number;
+      maximumMicros: number;
+      expires: number;
+      bindingAllInUSD: true;
+    }
+  | { kind: "revoke-terms"; account: string; route: Carrier; version: string }
+  | { kind: "grant"; call: CampaignCall }
+  | { kind: "revoke-grant"; grant: string };
+type Decision = { change: CampaignPolicy; review: Review; at: number };
+type History = {
+  log: Decision[];
+  hooks: { key: string; fingerprint: string; digest: string }[];
+  cursors: Record<string, number>;
+  completed: string[];
+  migration?: Review;
+};
+function history(s: State): History {
+  check(s.operations);
+  return s.operations;
+}
+function initialize(s: State): History {
+  return (s.operations = { log: [], hooks: [], cursors: {}, completed: [] });
+}
+function validatePolicy(p: CampaignPolicy, tenant: string) {
+  const phone = (x: string) =>
+    typeof x === "string" && /^\+[1-9]\d{6,14}$/.test(x);
+  switch (p.kind) {
+    case "consent":
+      check(
+        phone(p.to) &&
+          id(p.version) &&
+          id(p.purpose) &&
+          id(p.recipient) &&
+          typeof p.allowed === "boolean" &&
+          positive(p.expires) &&
+          id(p.zone) &&
+          Number.isInteger(p.startHour) &&
+          Number.isInteger(p.endHour) &&
+          p.startHour >= 0 &&
+          p.endHour <= 24 &&
+          p.startHour < p.endHour,
+      );
+      break;
+    case "dnc":
+      check(
+        phone(p.to) && typeof p.blocked === "boolean" && positive(p.expires),
+      );
+      break;
+    case "terms":
+      check(
+        phone(p.from) &&
+          id(p.instructions) &&
+          id(p.budget) &&
+          id(p.period) &&
+          positive(p.maximumMicros) &&
+          positive(p.maximumSeconds) &&
+          p.maximumSeconds <= 3600 &&
+          p.bindingAllInUSD === true &&
+          positive(p.expires) &&
+          p.expires > Date.now(),
+      );
+    // fall through
+    case "revoke-terms":
+      check(
+        ["twilio", "telnyx", "plivo"].includes(p.route) &&
+          id(p.account) &&
+          id(p.version),
+      );
+      break;
+    case "grant":
+      check(normalize(p.call).tenant === tenant);
+      break;
+    case "revoke-grant":
+      check(id(p.grant));
+      break;
+    default:
+      throw Error("Unknown policy");
+  }
+}
+function current(s: State, c: CampaignCall) {
+  const events = history(s).log;
+  let consent = false,
+    clear = false,
+    pricing = false,
+    grant = false;
+  const now = Date.now();
+  for (const { change: p } of events) {
+    switch (p.kind) {
+      case "consent":
+        if (
+          p.to === c.to &&
+          p.recipient === c.recipient &&
+          p.purpose === c.purpose
+        ) {
+          consent =
+            p.allowed &&
+            p.version === c.consentRevision &&
+            p.expires > now &&
+            p.zone === c.zone &&
+            p.startHour === c.startHour &&
+            p.endHour === c.endHour;
+          grant = false;
+        }
+        break;
+      case "dnc":
+        if (p.to === c.to) {
+          clear = !p.blocked && p.expires > now;
+          grant = false;
+        }
+        break;
+      case "terms":
+        if (p.account === c.account && p.route === c.route) {
+          pricing =
+            p.version === c.terms &&
+            p.expires > now &&
+            p.maximumMicros === c.maximumMicros &&
+            p.maximumSeconds === c.maximumSeconds &&
+            p.from === c.from &&
+            p.instructions === c.instructions &&
+            p.budget === c.budget &&
+            p.period === c.period;
+          grant = false;
+        }
+        break;
+      case "revoke-terms":
+        if (
+          p.route === c.route &&
+          p.account === c.account &&
+          p.version === c.terms
+        )
+          pricing = false;
+        break;
+      case "grant":
+        if (p.call.grant === c.grant)
+          grant = hash(normalize(p.call)) === hash(normalize(c));
+        break;
+      case "revoke-grant":
+        if (p.grant === c.grant) grant = false;
+        break;
+    }
+  }
+  return consent && clear && pricing && grant && c.expires > now;
+}
+function applyChange(
+  s: State,
+  p: CampaignPolicy,
+  proof: Review,
+  tenant: string,
+) {
+  const log = history(s).log;
+  validatePolicy(p, tenant);
+  for (const { change: x } of log) {
+    if (
+      p.kind === "consent" &&
+      x.kind === "consent" &&
+      p.to === x.to &&
+      p.recipient === x.recipient &&
+      p.purpose === x.purpose
+    )
+      check(p.version !== x.version);
+    if (
+      p.kind === "terms" &&
+      (x.kind === "terms" || x.kind === "revoke-terms") &&
+      p.account === x.account &&
+      p.route === x.route
+    )
+      check(p.version !== x.version);
+    if (p.kind === "grant") {
+      if (x.kind === "grant")
+        check(p.call.grant !== x.call.grant && p.call.key !== x.call.key);
+      if (x.kind === "revoke-grant") check(p.call.grant !== x.grant);
+    }
+  }
+  if (p.kind === "grant")
+    check(
+      !s.inventory.keys.includes(hash(p.call.key)) &&
+        !s.closed.includes(p.call.campaign) &&
+        !s.entries.some(
+          (e) => e.call.key === p.call.key || e.call.grant === p.call.grant,
+        ),
+    );
+  log.push({ change: p, review: proof, at: Date.now() });
+  if (p.kind === "grant") check(current(s, p.call));
+}
+function invalidate(s: State) {
+  const pending: Entry[] = [];
+  for (const e of s.entries) {
+    if (e.stage !== "queued" && !active(e)) continue;
+    if (current(s, e.call)) continue;
+    if (e.stage === "queued") e.stage = "canceled";
+    else {
+      e.stop = true;
+      pending.push(e);
+    }
+  }
+  return pending;
+}
+const profilesById = new WeakMap<CampaignGateway, string>();
+const profiles = new WeakMap<
+  CampaignGateway,
+  (call: CampaignCall) => boolean
+>();
+const builtins = new WeakSet<CampaignGateway>();
+const fixtures = new WeakSet<CampaignGateway>();
+export type VoiceOperations = {
+  alert: (incident: {
+    tenant: string;
+    digest: string;
+    reason: "unresolved" | "late" | "termination" | "overrun";
+    id: string;
+  }) => Promise<void>;
+  overdueMs: number;
+};
+
 const running = new Map<string, AbortController>();
 export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
+  const gateway = host.gateway;
+  const matches = (c: CampaignCall) =>
+    profiles.get(gateway)?.(c) ?? fixtures.has(gateway);
+  check(
+    host.operations &&
+      positive(host.operations.overdueMs) &&
+      host.operations.overdueMs <= 86400000 &&
+      typeof host.operations.alert === "function",
+  );
+  check(builtins.has(gateway) || fixtures.has(gateway));
   check(positive(host.maxConcurrent) && positive(host.maxStartsPerMinute));
   async function run<R>(
     op: Operation,
@@ -344,11 +602,13 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
       throw Error("Campaign operation blocked or unresolved");
     }
   }
-  async function allow(tx: T, c: CampaignCall, digest: string) {
+  async function allow(tx: T, c: CampaignCall, digest: string, s: State) {
+    check(matches(c) && current(s, c));
     const a = await host.permission(tx, structuredClone(c), digest);
     const now = Date.now();
     check(
-      a.allowed === true &&
+      current(s, c) &&
+        a.allowed === true &&
         a.unsuppressed === true &&
         a.capEnforced === true &&
         a.windowOpen === true &&
@@ -393,7 +653,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
     );
   }
   async function terminate(tenant: string, key: string) {
-    if (!host.gateway.terminate) throw Error("Termination unavailable");
+    if (!gateway.terminate) throw Error("Termination unavailable");
     const pending = await run(
       "terminate",
       key,
@@ -403,6 +663,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
           !e?.stop ||
           e.stage !== "accepted" ||
           !e.receipt ||
+          !matches(e.call) ||
           e.terminationRequested
         )
           return;
@@ -414,11 +675,297 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
     );
     if (pending) grants.set(pending.call, hash(pending.receipt));
     if (pending)
-      await host.gateway.terminate(pending.call, pending.receipt).catch(() => {
+      await gateway.terminate(pending.call, pending.receipt).catch(() => {
         throw Error("Termination unresolved");
       });
   }
-  return {
+  async function stopAffected(tenant: string, entries: Entry[]) {
+    for (const e of entries) running.get(request(e).id)?.abort();
+    const failed: string[] = [];
+    for (const e of entries)
+      if (e.stage === "accepted") {
+        try {
+          await terminate(tenant, e.call.key);
+        } catch {
+          failed.push(e.digest);
+        }
+      }
+    return failed;
+  }
+  const api = {
+    async upgradeInventory() {
+      return run(
+        "policy",
+        "inventory",
+        { action: "inventory" },
+        async ({ s }) => {
+          check(!s.operations);
+          return { digest: hash(s), records: s.entries.length };
+        },
+      );
+    },
+    async upgrade(
+      input: { digest: string; writersStopped: true },
+      review: Review,
+    ) {
+      const inventory = structuredClone(input),
+        proof = structuredClone(review);
+      const result = await run(
+        "policy",
+        "inventory",
+        { action: "upgrade", inventory },
+        async ({ s, tx, who, save }) => {
+          check(
+            !s.operations &&
+              inventory.writersStopped === true &&
+              inventory.digest === hash(s),
+          );
+          await audit(
+            tx,
+            who,
+            { action: "upgrade", tenant: who.tenant, inventory },
+            proof,
+          );
+          initialize(s).migration = proof;
+          const affected = invalidate(s);
+          save(s);
+          return { tenant: who.tenant, affected };
+        },
+      );
+      return stopAffected(result.tenant, result.affected);
+    },
+    async decisions(after: number) {
+      check(Number.isSafeInteger(after) && after >= 0);
+      return run(
+        "policy",
+        "history",
+        { action: "read", after },
+        async ({ s }) => history(s).log.slice(after, after + 100),
+      );
+    },
+    async policyRevision() {
+      return run(
+        "policy",
+        "history",
+        null,
+        async ({ s }) => history(s).log.length,
+      );
+    },
+    async change(expected: number, input: CampaignPolicy, review: Review) {
+      const p = structuredClone(input),
+        proof = structuredClone(review);
+      const result = await run(
+        "policy",
+        "history",
+        { p, expected },
+        async ({ s, tx, who, save }) => {
+          check(history(s).log.length === expected);
+          await audit(tx, who, { tenant: who.tenant, expected, p }, proof);
+          applyChange(s, p, proof, who.tenant);
+          const affected = invalidate(s);
+          save(s);
+          return { tenant: who.tenant, affected };
+        },
+      );
+      return {
+        revision: expected + 1,
+        terminationFailures: await stopAffected(result.tenant, result.affected),
+      };
+    },
+    async ingest(request: Request) {
+      try {
+        const read = hookReaders.get(gateway);
+        check(read);
+        const event = await read(request);
+        const key = await run(
+          "webhook",
+          event.key,
+          event,
+          async ({ s, save }) => {
+            const hooks = history(s).hooks,
+              prior = hooks.find((x) => x.key === event.key);
+            const entry = s.entries.find(
+              (e) =>
+                e.call.route === event.route &&
+                e.call.account === event.account &&
+                e.receipt?.providerId === event.providerId,
+            );
+            check(entry);
+            if (prior)
+              check(
+                prior.fingerprint === event.fingerprint &&
+                  prior.digest === entry.digest,
+              );
+            else {
+              hooks.push({
+                key: event.key,
+                fingerprint: event.fingerprint,
+                digest: entry.digest,
+              });
+              save(s);
+            }
+            return { duplicate: !!prior, digest: entry.digest };
+          },
+          event.tenant,
+        );
+        return key;
+      } catch {
+        throw Error("Carrier notification rejected");
+      }
+    },
+    async sweep(
+      tenant: string,
+      signal?: AbortSignal,
+      reauthorize?: () => Promise<void>,
+    ) {
+      check(id(tenant) && !signal?.aborted);
+      await reauthorize?.();
+      const batch = await run(
+        "supervise",
+        "sweep",
+        null,
+        async ({ s, save }) => {
+          const ops = history(s),
+            affected = invalidate(s);
+          const entries = s.entries.filter(
+            (e) =>
+              matches(e.call) &&
+              (active(e) ||
+                (e.final &&
+                  (e.final.actualMicros > e.call.maximumMicros ||
+                    e.final.seconds > e.call.maximumSeconds))),
+          );
+          const profile = profilesById.get(gateway) ?? "fixture";
+          const start =
+            (ops.cursors[profile] ?? 0) % Math.max(entries.length, 1);
+          const work = [
+            ...entries.slice(start),
+            ...entries.slice(0, start),
+          ].slice(0, 25);
+          ops.cursors[profile] = start + work.length;
+          save(s);
+          return { work, affected };
+        },
+        tenant,
+      );
+      check(!signal?.aborted);
+      await reauthorize?.();
+      const failures = await stopAffected(tenant, batch.affected);
+      let unresolved = 0;
+      for (const entry of batch.work) {
+        check(!signal?.aborted);
+        await reauthorize?.();
+        let e = entry;
+        if (e.stage === "accepted")
+          try {
+            e = await api.reconcile(e.call.key, tenant);
+          } catch {
+            /* Preserve the claim for the next authorized lookup. */
+          }
+        if (active(e)) unresolved++;
+        const reason:
+          | "overrun"
+          | "termination"
+          | "unresolved"
+          | "late"
+          | undefined = e.final
+          ? e.final.actualMicros > e.call.maximumMicros ||
+            e.final.seconds > e.call.maximumSeconds
+            ? "overrun"
+            : undefined
+          : e.stop
+            ? "termination"
+            : e.stage === "started"
+              ? "unresolved"
+              : Date.now() - e.started! >= host.operations.overdueMs
+                ? "late"
+                : undefined;
+        if (reason) {
+          const incident = {
+            tenant,
+            digest: e.digest,
+            reason,
+            id: hash([tenant, e.digest, reason]),
+          } as const;
+          await host.operations.alert(incident);
+        }
+      }
+      return {
+        checked: batch.work.length,
+        unresolved,
+        terminationFailures: failures,
+      };
+    },
+    scheduleTask(tenant: string, schedule: string) {
+      check(id(tenant) && id(schedule));
+      type Occ = {
+        tenant: string;
+        id: string;
+        key: string;
+        configuration: string;
+        generation: number;
+        due: number;
+        expires: number;
+      };
+      function binding(o: Occ) {
+        check(o.tenant === tenant && o.id === schedule);
+        return hash([
+          "voice-reconciliation",
+          tenant,
+          schedule,
+          o.key,
+          o.configuration,
+          o.generation,
+          o.due,
+          o.expires,
+        ]);
+      }
+      return {
+        prepare: async (o: Occ) => binding(o),
+        async execute(
+          o: Occ & {
+            input: string;
+            signal: AbortSignal;
+            authorize(): Promise<void>;
+          },
+        ) {
+          const digest = binding(o);
+          check(o.input === digest);
+          await api.sweep(tenant, o.signal, () => o.authorize());
+          await o.authorize();
+          check(!o.signal.aborted);
+          await run(
+            "supervise",
+            digest,
+            null,
+            async ({ s, save }) => {
+              const ops = history(s);
+              if (!ops.completed.includes(digest)) {
+                ops.completed.push(digest);
+                ops.completed = ops.completed.slice(-1024);
+                save(s);
+              }
+            },
+            tenant,
+          );
+        },
+        async lookup(
+          o: Occ & { input: string },
+        ): Promise<"complete" | "unknown"> {
+          const digest = binding(o);
+          check(o.input === digest);
+          return run(
+            "supervise",
+            digest,
+            null,
+            async ({ s }): Promise<"complete" | "unknown"> =>
+              history(s).completed.includes(digest) ? "complete" : "unknown",
+            tenant,
+          );
+        },
+      };
+    },
+
     adopt(
       inventory: { digest: string; keys: string[]; writersStopped: true },
       proof: Review,
@@ -433,6 +980,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
             new Set(i.keys).size === i.keys.length,
         );
         await audit(tx, who, i, p);
+        initialize(s);
         s.inventory = {
           digest: i.digest,
           keys: i.keys.map((k) => hash(k)),
@@ -455,7 +1003,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
             !s.closed.includes(c.campaign) &&
             !s.entries.some((x) => x.call.grant === c.grant),
         );
-        await allow(tx, c, digest);
+        await allow(tx, c, digest, s);
         const entry: Entry = { call: c, digest, stage: "queued" };
         s.entries.push(entry);
         save(s);
@@ -482,7 +1030,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
               ).length < host.maxStartsPerMinute,
           );
           check(!s.entries.some((x) => active(x) && x.call.to === e.call.to));
-          await allow(tx, e.call, e.digest);
+          await allow(tx, e.call, e.digest, s);
           check((await billing.reserve(request(e))) === true);
           e.stage = "started";
           e.started = Date.now();
@@ -510,7 +1058,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
                 e.digest === digest &&
                 !s.closed.includes(call.campaign),
             );
-            await allow(tx, call, digest);
+            await allow(tx, call, digest, s);
             check(
               Date.now() - e.started! < 15000 &&
                 Date.now() >= e.started! &&
@@ -518,7 +1066,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
             );
             const outbound = structuredClone(call);
             grants.set(outbound, digest);
-            reply = host.gateway
+            reply = gateway
               .submit(outbound, digest, controller.signal)
               .catch(() => undefined);
           },
@@ -577,15 +1125,21 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
           .length,
       };
     },
-    async reconcile(key: string) {
-      const prior = await run("lookup", key, null, async ({ e }) => {
-        check(e);
-        return e;
-      });
+    async reconcile(key: string, expectedTenant?: string) {
+      const prior = await run(
+        "lookup",
+        key,
+        null,
+        async ({ e }) => {
+          check(e);
+          return e;
+        },
+        expectedTenant,
+      );
       if (prior.stage !== "accepted" || !prior.receipt) return prior;
       if (prior.stop) await terminate(prior.call.tenant, key).catch(() => {});
       const f = structuredClone(
-        await host.gateway
+        await gateway
           .lookup(structuredClone(prior.call), structuredClone(prior.receipt))
           .catch(() => {
             throw Error("Carrier lookup unavailable");
@@ -674,6 +1228,7 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
       });
     },
   };
+  return api;
 }
 
 type Carrier = "twilio" | "telnyx" | "plivo";
@@ -755,8 +1310,49 @@ async function json(response: Response) {
   throw Error("Carrier response limit");
 }
 export function voiceCarrierGateway(
-  options: Authority &
+  input: VerifiedOptions &
     (
+      | { synthetic: true; transport: Transport }
+      | { synthetic?: false; transport?: never }
+    ),
+): CampaignGateway {
+  const options = {
+    ...input,
+    ...lookupSource(
+      input,
+      input.synthetic ? input.transport : globalThis.fetch,
+    ),
+  };
+  const gateway = makeGateway(options);
+  const { account, carrier, tenant, terms, from, instructions } = options;
+  profilesById.set(
+    gateway,
+    hash([tenant, carrier, account, terms, from, instructions]),
+  );
+  profiles.set(
+    gateway,
+    (c) =>
+      c.tenant === tenant &&
+      c.account === account &&
+      c.route === carrier &&
+      c.terms === terms &&
+      c.from === from &&
+      c.instructions === instructions,
+  );
+  hookReaders.set(gateway, webhookReader(input));
+  builtins.add(gateway);
+  return Object.freeze(gateway);
+}
+export function syntheticCampaignGateway(
+  options: Authority & { synthetic: true; transport: Transport },
+) {
+  check(options.synthetic === true);
+  const gateway = makeGateway(options);
+  fixtures.add(gateway);
+  return gateway;
+}
+function makeGateway(
+  options: Authority & { webhookURL?: string } & (
       | { synthetic: true; transport: Transport }
       | { synthetic?: false; transport?: never }
     ),
@@ -765,6 +1361,7 @@ export function voiceCarrierGateway(
     carrier: p,
     account,
     credential,
+    webhookURL,
     terms,
     expires,
     instructions,
@@ -851,6 +1448,9 @@ export function voiceCarrierGateway(
               From: from,
               To: c.to,
               Url: instructions,
+              ...(webhookURL
+                ? { StatusCallback: webhookURL, StatusCallbackMethod: "POST" }
+                : {}),
               TimeLimit: String(maximumSeconds),
             }).toString()
           : JSON.stringify(
@@ -859,12 +1459,15 @@ export function voiceCarrierGateway(
                     from,
                     to: c.to,
                     answer_url: instructions,
+                    hangup_url: webhookURL,
+                    hangup_method: "POST",
                     time_limit: maximumSeconds,
                   }
                 : {
                     from,
                     to: c.to,
                     connection_id: instructions,
+                    webhook_url: webhookURL,
                     time_limit_secs: maximumSeconds,
                     command_id: digest,
                   },
@@ -971,4 +1574,337 @@ export function voiceCarrierGateway(
       requireValue(res.ok && !res.redirected);
     },
   };
+}
+
+export type VoiceCarrierStatement = CampaignFinal & {
+  tenant: string;
+  account: string;
+  route: string;
+  from: string;
+  to: string;
+  currency: "USD";
+  allCharges: true;
+  hangupCause?: string;
+  callId: string;
+  terms: string;
+  verifiedAt: number;
+  carrierMicros: number;
+};
+type VerifiedSource = {
+  webhookURL: string;
+  // Base64 Ed25519 public key for Telnyx. Twilio and Plivo use account auth tokens.
+  publicKey?: string;
+  statement: (
+    call: CampaignCall,
+    receipt: CampaignReceipt,
+  ) => Promise<VoiceCarrierStatement | undefined>;
+  // Independent request UUID to call UUID verification for Plivo.
+  plivoMapping?: (
+    call: CampaignCall,
+    receipt: CampaignReceipt,
+  ) => Promise<string | undefined>;
+};
+type VerifiedOptions = Omit<Authority, "active" | "evidence"> & VerifiedSource;
+type Hook = {
+  tenant: string;
+  account: string;
+  route: Carrier;
+  providerId: string;
+  key: string;
+  fingerprint: string;
+};
+const hookReaders = new WeakMap<
+  CampaignGateway,
+  (r: Request) => Promise<Hook>
+>();
+async function bodyBytes(r: Request) {
+  const reader = r.body?.getReader();
+  check(reader && Number(r.headers.get("content-length") ?? 0) <= 65536);
+  const bytes = Buffer.alloc(65536);
+  let offset = 0;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(Error("Webhook timeout")), 5000);
+  });
+  try {
+    for (let i = 0; i < 1024; i++) {
+      const { value, done } = await Promise.race([reader.read(), deadline]);
+      if (done) return bytes.subarray(0, offset);
+      check(value.length + offset <= bytes.length);
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+  } finally {
+    clearTimeout(timeout);
+    void reader.cancel().catch(() => {});
+  }
+  throw Error("Webhook limit");
+}
+function webhookReader(o: VerifiedOptions) {
+  const {
+    tenant,
+    account,
+    carrier: route,
+    webhookURL,
+    publicKey,
+    credential,
+  } = o;
+  const url = new URL(webhookURL);
+  check(
+    url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      !url.search &&
+      url.href === webhookURL,
+  );
+  const key =
+    route === "telnyx"
+      ? createPublicKey({
+          format: "der",
+          type: "spki",
+          key: Buffer.concat([
+            Buffer.from("302a300506032b6570032100", "hex"),
+            Buffer.from(publicKey ?? "", "base64"),
+          ]),
+        })
+      : undefined;
+  return async (r: Request): Promise<Hook> => {
+    check(r.url === webhookURL && r.method === "POST");
+    const bytes = await bodyBytes(r);
+    const type = r.headers.get("content-type")?.split(";")[0]?.trim();
+    const h = (k: string) => r.headers.get(k) ?? "";
+    let providerId: string, event: string;
+    const raw = new TextDecoder("utf8", { fatal: true }).decode(bytes);
+    if (route === "telnyx") {
+      const stamp = h("telnyx-timestamp");
+      check(
+        type === "application/json" &&
+          key &&
+          /^\d{10}$/.test(stamp) &&
+          Math.abs(Date.now() - Number(stamp) * 1000) <= 300000,
+      );
+      const sig = h("telnyx-signature-ed25519");
+      check(
+        /^[a-zA-Z0-9+/]{86}==$/.test(sig) &&
+          verify(
+            null,
+            Buffer.concat([Buffer.from(stamp + "|"), bytes]),
+            key,
+            Buffer.from(sig, "base64"),
+          ),
+      );
+      const data = JSON.parse(raw).data;
+      check(data.event_type?.startsWith("call.") && id(data.id));
+      providerId = data.payload.call_control_id;
+      event = data.id;
+    } else {
+      check(
+        type === "application/x-www-form-urlencoded" &&
+          !/%(?![\da-f]{2})/i.test(raw),
+      );
+      const form = new URLSearchParams(raw),
+        names = [...form.keys()].sort();
+      check(
+        names.length <= 128 &&
+          new Set(names).size === names.length &&
+          names.every((k) => /^[A-Za-z0-9_.-]+$/.test(k)),
+      );
+      const params = names.map((k) => k + form.get(k)).join("");
+      const twilio = route === "twilio",
+        nonce = h("x-plivo-signature-v3-nonce");
+      if (!twilio) check(/^[a-zA-Z0-9_-]{1,128}$/.test(nonce));
+      const signed = twilio
+        ? webhookURL + params
+        : webhookURL + "." + params + "." + nonce;
+      const expected = createHmac(twilio ? "sha1" : "sha256", credential)
+        .update(signed)
+        .digest("base64");
+      const got = h(twilio ? "x-twilio-signature" : "x-plivo-signature-v3");
+      check(
+        Buffer.byteLength(got) === expected.length &&
+          timingSafeEqual(Buffer.from(expected), Buffer.from(got)),
+      );
+      if (twilio) check(form.get("AccountSid") === account);
+      providerId = form.get(twilio ? "CallSid" : "RequestUUID") ?? "";
+      event = twilio ? (form.get("SequenceNumber") ?? hash(params)) : nonce;
+      check(id(event));
+    }
+    check(valid(route, providerId));
+    return {
+      tenant,
+      account,
+      route,
+      providerId,
+      key: hash([
+        tenant,
+        account,
+        route,
+        route === "twilio" ? providerId : "",
+        event,
+      ]),
+      fingerprint: hash(raw),
+    };
+  };
+}
+function micros(raw: unknown, negative = false) {
+  check(
+    typeof raw === "string" &&
+      /^\d+(\.\d{1,6})?$/.test(negative ? raw.replace(/^-/, "") : raw),
+  );
+  const [integer, part = ""] = raw.replace(/^-/, "").split(".");
+  const amount = Number(integer) * 1000000 + Number(part.padEnd(6, "0"));
+  check(
+    Number.isSafeInteger(amount) &&
+      (!negative || amount === 0 || raw.startsWith("-")),
+  );
+  return amount;
+}
+function lookupSource(o: VerifiedOptions, send: Transport) {
+  const {
+    carrier: p,
+    credential,
+    account,
+    tenant,
+    statement,
+    plivoMapping,
+  } = o;
+  check(
+    typeof statement === "function" &&
+      (p !== "plivo" || typeof plivoMapping === "function"),
+  );
+  async function get(r: CampaignReceipt, callId: string, live: boolean) {
+    check(valid(p, r.providerId));
+    if (p === "plivo") check(uuid(callId));
+    const url =
+      p === "twilio"
+        ? "https://api.twilio.com/2010-04-01/Accounts/" +
+          account +
+          "/Calls/" +
+          r.providerId +
+          ".json"
+        : p === "telnyx"
+          ? "https://api.telnyx.com/v2/calls/" +
+            encodeURIComponent(r.providerId)
+          : "https://api.plivo.com/v1/Account/" +
+            account +
+            "/Call/" +
+            callId +
+            "/" +
+            (live ? "?live=true" : "");
+    const res = await send(url, {
+      method: "GET",
+      headers: {
+        authorization:
+          p === "telnyx"
+            ? "Bearer " + credential
+            : "Basic " +
+              Buffer.from(account + ":" + credential).toString("base64"),
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.status !== 200 || res.redirected) {
+      void res.body?.cancel().catch(() => {});
+      throw Error("No verified call");
+    }
+    const data = await json(res);
+    if (p === "twilio")
+      check(
+        data.account_sid === account &&
+          data.sid === r.providerId &&
+          data.direction === "outbound-api",
+      );
+    if (p === "plivo") check(data.call_uuid === callId);
+    if (p === "telnyx")
+      check(
+        data.data?.call_control_id === r.providerId &&
+          data.data.call_leg_id === callId &&
+          typeof data.data.is_alive === "boolean",
+      );
+    return data;
+  }
+  const source: Pick<Authority, "active" | "evidence"> = {
+    async active(c, r) {
+      const providerId = r.providerId;
+      if (p === "telnyx") {
+        // The control ID from the authenticated dial response is the hangup target.
+        return { account, providerId, callId: providerId, state: "connected" };
+      }
+      if (p === "plivo") {
+        const callId = await plivoMapping!(c, r);
+        if (!callId)
+          return { account, providerId, callId: providerId, state: "queued" };
+        check(uuid(callId));
+        await get(r, callId, true);
+        return { account, providerId, callId, state: "connected" };
+      }
+      const d = await get(r, providerId, true);
+      check(
+        d.to === c.to &&
+          d.from === c.from &&
+          ["queued", "ringing", "in-progress"].includes(d.status),
+      );
+      return {
+        account,
+        providerId,
+        callId: providerId,
+        state: d.status === "in-progress" ? "connected" : "queued",
+      };
+    },
+    async evidence(c, r) {
+      const f = structuredClone(
+        await statement(structuredClone(c), structuredClone(r)),
+      );
+      if (!f) return;
+      check(
+        f.tenant === tenant &&
+          f.account === account &&
+          f.route === p &&
+          f.providerId === r.providerId &&
+          f.requestDigest === r.requestDigest &&
+          f.terms === c.terms &&
+          f.from === c.from &&
+          f.to === c.to &&
+          f.currency === "USD" &&
+          f.allCharges === true &&
+          Number.isSafeInteger(f.carrierMicros) &&
+          f.carrierMicros >= 0 &&
+          f.actualMicros >= f.carrierMicros &&
+          positive(f.verifiedAt) &&
+          f.verifiedAt <= Date.now() &&
+          Date.now() - f.verifiedAt <= 300000,
+      );
+      check(id(f.callId));
+      if (p === "plivo")
+        check(
+          (await plivoMapping!(structuredClone(c), structuredClone(r))) ===
+            f.callId,
+        );
+      const d = await get(r, f.callId, false);
+      if (p === "twilio")
+        check(
+          f.callId === r.providerId &&
+            d.to === c.to &&
+            d.from === c.from &&
+            d.status === f.status &&
+            d.price_unit === "USD" &&
+            micros(d.price, true) === f.carrierMicros &&
+            String(f.seconds) === d.duration,
+        );
+      else if (p === "plivo") {
+        check(
+          d.call_direction === "outbound" &&
+            d.from_number === c.from.slice(1) &&
+            d.to_number === c.to.slice(1) &&
+            id(d.hangup_cause_name) &&
+            d.call_duration === f.seconds &&
+            micros(d.total_amount) === f.carrierMicros,
+        );
+        check((f as VoiceCarrierStatement).hangupCause === d.hangup_cause_name);
+      } else check(!d.data.is_alive && d.data.call_duration === f.seconds);
+      return f;
+    },
+  };
+  return source;
 }
