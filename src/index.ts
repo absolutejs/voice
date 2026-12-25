@@ -3243,3 +3243,11 @@ export {
   type StreamGrant,
   type ManagedInbound,
 } from "./telephony/inbound";
+
+export {
+  inboundPostgresBudget,
+  type CallProof,
+  type CallStatement,
+  type CallContract,
+  type CarrierOperations,
+} from "./telephony/carrierOps";
