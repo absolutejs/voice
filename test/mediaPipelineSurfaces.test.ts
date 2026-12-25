@@ -112,14 +112,21 @@ describe("voice media pipeline summarize + surfaces", () => {
       name: "burst-transport",
       outputFormat: raw24k,
     });
+    const gate = Promise.withResolvers<void>();
+    transport.onFrame(async () => {
+      await gate.promise;
+    });
     await transport.connect?.();
+    const pending = [];
     for (const frame of healthyFrames) {
       if (frame.kind === "input-audio") {
-        await transport.receive(frame);
+        pending.push(transport.receive(frame));
       } else if (frame.kind === "assistant-audio") {
         await transport.send(frame);
       }
     }
+    gate.resolve();
+    await Promise.all(pending);
     const report = buildVoiceMediaPipelineReport({
       expectedInputFormat: raw24k,
       expectedOutputFormat: raw24k,

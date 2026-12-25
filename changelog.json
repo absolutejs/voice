@@ -6,6 +6,32 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Protect recording capture, retention and reviewed exports with live consent and PostgreSQL.",
+					"symbols": [
+						"createVoiceSession",
+						"VoiceSessionRecordingConfig",
+						"DeriveVoiceRecordingRedactionRangesInput",
+						"RedactVoiceRecordingInput",
+						"TwilioMediaStreamBridgeOptions",
+						"createVoiceMemoryRecordingStore",
+						"createVoiceFileRecordingStore",
+						"createVoiceS3RecordingStore",
+						"redactVoiceRecording",
+						"deriveVoiceRecordingRedactionRanges"
+					],
+					"migration": {
+						"instruction": "Stop legacy writers. Use managed recording grants, reviewed offline adoption and independently verified masks. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.3.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"migration": {
 						"instruction": "Add host authorization, configure exact remote policies and migrate protected storage. See the Voice 0.2 migration guide.",
 						"manual": true

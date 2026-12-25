@@ -156,15 +156,19 @@ export const computePcmDurationMs = (
 
   return Math.round((pcmByteLength / bytesPerSecond) * 1000);
 };
-export const createVoiceMemoryRecordingStore = (): VoiceRecordingStore => {
+export const createVoiceMemoryRecordingStore = (options: {
+  synthetic: true;
+}): VoiceRecordingStore => {
+  if (options?.synthetic !== true) throw Error("Recording fixtures only");
   const records = new Map<string, StoredVoiceRecordingArtifact>();
   const key = (sessionId: string, channel: VoiceRecordingChannel) =>
     `${sessionId}::${channel}`;
 
   return {
-    get: async (sessionId, channel) => records.get(key(sessionId, channel)),
+    get: async (sessionId, channel) =>
+      structuredClone(records.get(key(sessionId, channel))),
     list: async (sessionId) =>
-      Array.from(records.values()).filter(
+      structuredClone(Array.from(records.values())).filter(
         (record) => record.sessionId === sessionId,
       ),
     put: async (artifact) => {
@@ -172,7 +176,10 @@ export const createVoiceMemoryRecordingStore = (): VoiceRecordingStore => {
         ...artifact,
         recordingUrl: `memory://recording/${artifact.sessionId}/${artifact.channel}.wav`,
       };
-      records.set(key(artifact.sessionId, artifact.channel), stored);
+      records.set(
+        key(artifact.sessionId, artifact.channel),
+        structuredClone(stored),
+      );
 
       return stored;
     },

@@ -206,7 +206,13 @@ export type TwilioMediaStreamBridgeOptions<
   stt: STTAdapter;
   telephonyMediaCarrier?: "plivo" | "telnyx" | "twilio";
   /** Capture call audio (per-channel) to a recording store. */
-  recording?: import("../core/types").VoiceSessionRecordingConfig;
+  recording?:
+    | import("../core/types").VoiceSessionRecordingConfig
+    | ((
+        sessionId: string,
+      ) => Promise<
+        import("../core/types").VoiceSessionRecordingConfig | undefined
+      >);
   /** Per-call cost accounting (STT/LLM/TTS) — emits turn.cost/cost.ready traces. */
   costAccountant?: import("../core/costAccounting").VoiceCostAccountant;
   /** Telephony cost provider for the accountant (e.g. "twilio"). */
@@ -1421,7 +1427,10 @@ export const createTwilioMediaStreamBridge = <
       logger,
       phraseHints,
       reconnect,
-      recording: options.recording,
+      recording:
+        typeof options.recording === "function"
+          ? await options.recording(bridgeState.sessionId)
+          : options.recording,
       route,
       scenarioId: bridgeState.scenarioId ?? undefined,
       socket: voiceSocket,

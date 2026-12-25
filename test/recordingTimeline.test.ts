@@ -21,7 +21,7 @@ const format: AudioFormat = {
 };
 
 test("recordings preserve elapsed silence between assistant chunks", async () => {
-  const recordings = createVoiceMemoryRecordingStore();
+  const recordings = createVoiceMemoryRecordingStore({ synthetic: true });
   const traces = createVoiceMemoryTraceEventStore();
   const handlers = new Map<
     keyof TTSSessionEventMap,
@@ -75,6 +75,7 @@ test("recordings preserve elapsed silence between assistant chunks", async () =>
     id: "recording-timeline-test",
     reconnect: { maxAttempts: 0, strategy: "restart", timeout: 1000 },
     recording: {
+      synthetic: true,
       channels: ["assistant", "user"],
       store: recordings,
       userInputFormat: format,

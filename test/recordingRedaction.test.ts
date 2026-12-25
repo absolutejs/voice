@@ -17,6 +17,7 @@ const final = (
 describe("deriveVoiceRecordingRedactionRanges", () => {
   test("flags transcripts containing PII patterns with the matching label", () => {
     const ranges = deriveVoiceRecordingRedactionRanges({
+      synthetic: true,
       paddingMs: 0,
       transcripts: [
         final("hi there", 1_000, 2_000),
@@ -34,6 +35,7 @@ describe("deriveVoiceRecordingRedactionRanges", () => {
 
   test("applies padding around the matched transcript", () => {
     const ranges = deriveVoiceRecordingRedactionRanges({
+      synthetic: true,
       paddingMs: 150,
       transcripts: [final("call 555-123-4567 tomorrow", 1_000, 3_000)],
     });
@@ -47,6 +49,7 @@ describe("deriveVoiceRecordingRedactionRanges", () => {
   test("converts absolute epoch timestamps to recording-relative offsets", () => {
     const epoch = 1_710_000_000_000;
     const ranges = deriveVoiceRecordingRedactionRanges({
+      synthetic: true,
       paddingMs: 0,
       recordingStartedAtEpochMs: epoch,
       transcripts: [final("ssn 123-45-6789", epoch + 5_000, epoch + 7_000)],
@@ -58,14 +61,16 @@ describe("deriveVoiceRecordingRedactionRanges", () => {
     });
   });
 
-  test("skips transcripts without timestamps", () => {
-    const ranges = deriveVoiceRecordingRedactionRanges({
-      transcripts: [final("user@example.com")],
-    });
-    expect(ranges).toEqual([]);
+  test("rejects transcripts without timestamps", () => {
+    expect(() =>
+      deriveVoiceRecordingRedactionRanges({
+        synthetic: true,
+        transcripts: [final("user@example.com")],
+      }),
+    ).toThrow();
   });
 
-  test("skips partial transcripts", () => {
+  test("rejects partial transcripts", () => {
     const partial: Transcript = {
       endedAtMs: 2_000,
       id: "p",
@@ -73,10 +78,12 @@ describe("deriveVoiceRecordingRedactionRanges", () => {
       startedAtMs: 1_000,
       text: "my number is 415-555-1212",
     };
-    const ranges = deriveVoiceRecordingRedactionRanges({
-      transcripts: [partial],
-    });
-    expect(ranges).toEqual([]);
+    expect(() =>
+      deriveVoiceRecordingRedactionRanges({
+        synthetic: true,
+        transcripts: [partial],
+      }),
+    ).toThrow();
   });
 });
 
@@ -93,6 +100,7 @@ describe("redactVoiceRecording", () => {
     // 5 seconds of constant tone at amplitude 1000.
     const samples = new Int16Array(5_000).fill(1_000);
     const result = redactVoiceRecording({
+      synthetic: true,
       format,
       paddingMs: 0,
       pcm: new Uint8Array(samples.buffer),
@@ -121,6 +129,7 @@ describe("redactVoiceRecording", () => {
     };
     const samples = new Int16Array(2_000).fill(500);
     const result = redactVoiceRecording({
+      synthetic: true,
       format,
       pcm: new Uint8Array(samples.buffer),
       transcripts: [final("just a normal sentence", 0, 1_000)],
@@ -147,6 +156,7 @@ describe("redactVoiceRecording", () => {
     // 3 seconds of silence so the 2000-3000ms window is in range.
     const samples = new Int16Array(sampleRateHz * 3).fill(0);
     const result = redactVoiceRecording({
+      synthetic: true,
       fill: { frequencyHz: 1_000, kind: "tone" },
       format,
       paddingMs: 0,

@@ -1383,7 +1383,9 @@ export type VoicePluginConfig<
   // Persist the call audio (assistant + caller) via a recording store, so a
   // failed/garbled call leaves an artifact to triage. Already supported on the
   // Twilio path; exposing it here records browser/WS plugin calls too.
-  recording?: VoiceSessionRecordingConfig;
+  recording?:
+    | VoiceSessionRecordingConfig
+    | ((sessionId: string) => Promise<VoiceSessionRecordingConfig | undefined>);
   tts?: TTSAdapter;
   session: VoiceSessionStore<NoInfer<TSession>>;
   reconnect?: VoiceReconnectConfig;
@@ -1665,9 +1667,19 @@ export type VoicePluginConfig<
 export type VoiceSessionRecordingConfig = {
   channels?: ReadonlyArray<"assistant" | "user">;
   maxBytesPerChannel?: number;
-  store: import("./recordingStore").VoiceRecordingStore;
   userInputFormat?: AudioFormat;
-};
+} & (
+  | {
+      synthetic: true;
+      store: import("./recordingStore").VoiceRecordingStore;
+      permit?: never;
+    }
+  | {
+      synthetic?: false;
+      permit: import("./managedRecordings").RecordingPermit;
+      store?: never;
+    }
+);
 
 export type CreateVoiceSessionOptions<
   TContext = unknown,

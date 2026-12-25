@@ -16,6 +16,7 @@ export type VoiceRecordingRedactionRange = {
 };
 
 export type DeriveVoiceRecordingRedactionRangesInput = {
+  synthetic: true;
   /** When the recording starts in epoch ms; used to convert absolute timestamps if transcripts use them. */
   recordingStartedAtEpochMs?: number;
   /** Optional padding around redaction ranges, in ms (default 100). */
@@ -45,26 +46,38 @@ const matchesAnyPattern = (
 export const deriveVoiceRecordingRedactionRanges = (
   input: DeriveVoiceRecordingRedactionRangesInput,
 ): VoiceRecordingRedactionRange[] => {
+  if (input.synthetic !== true) throw Error("Use reviewed recording export");
   const patterns = input.patterns ?? DEFAULT_VOICE_REDACTION_PATTERNS;
-  const padding = Math.max(0, input.paddingMs ?? 100);
+  const padding = input.paddingMs ?? 100;
+  if (
+    !Number.isFinite(padding) ||
+    padding < 0 ||
+    !Array.isArray(input.transcripts) ||
+    !input.transcripts.length
+  )
+    throw Error("Invalid timing");
   const baseEpoch = input.recordingStartedAtEpochMs;
   const out: VoiceRecordingRedactionRange[] = [];
   for (const transcript of input.transcripts) {
-    if (!transcript.isFinal) continue;
-    if (typeof transcript.startedAtMs !== "number") continue;
-    if (typeof transcript.endedAtMs !== "number") continue;
+    const { startedAtMs: a, endedAtMs: b } = transcript;
+    const epoch = baseEpoch ?? 0;
+    if (
+      transcript.isFinal !== true ||
+      typeof a !== "number" ||
+      typeof b !== "number" ||
+      !Number.isFinite(a) ||
+      !Number.isFinite(b) ||
+      !Number.isFinite(epoch) ||
+      epoch < 0 ||
+      a < epoch ||
+      b <= a ||
+      typeof transcript.text !== "string"
+    )
+      throw Error("Incomplete transcript timing");
+    const start = a - epoch,
+      end = b - epoch;
     const matched = matchesAnyPattern(transcript.text, patterns);
     if (!matched) continue;
-    const absStart = transcript.startedAtMs;
-    const absEnd = transcript.endedAtMs;
-    const start =
-      typeof baseEpoch === "number" && absStart >= baseEpoch
-        ? absStart - baseEpoch
-        : absStart;
-    const end =
-      typeof baseEpoch === "number" && absEnd >= baseEpoch
-        ? absEnd - baseEpoch
-        : absEnd;
     out.push({
       endMs: end + padding,
       label: matched.label,
@@ -76,6 +89,7 @@ export const deriveVoiceRecordingRedactionRanges = (
 };
 
 export type RedactVoiceRecordingInput = {
+  synthetic: true;
   /** Raw pcm_s16le bytes of the recorded artifact. */
   pcm: ArrayBuffer | ArrayBufferView;
   /** Format of the recording (must be raw pcm_s16le). */
@@ -102,12 +116,23 @@ export type RedactVoiceRecordingResult = {
  * End-to-end recording redaction: derives sensitive ranges from final
  * transcripts, merges overlaps, and applies the audio bleep via
  * `@absolutejs/media`'s `applyAudioRedaction`. Returns the redacted bytes
- * ready to re-store in place of the original artifact.
+ * for offline processing. Only the managed export API verifies coverage.
  */
 export const redactVoiceRecording = (
   input: RedactVoiceRecordingInput,
 ): RedactVoiceRecordingResult => {
+  if (input.synthetic !== true) throw Error("Use reviewed recording export");
+  const duration =
+    (input.pcm.byteLength * 1000) /
+    (2 * input.format.channels * input.format.sampleRateHz);
+  if (
+    input.transcripts.some(
+      (t) => t.endedAtMs! - (input.recordingStartedAtEpochMs ?? 0) > duration,
+    )
+  )
+    throw Error("Timing outside recording");
   const derived = deriveVoiceRecordingRedactionRanges({
+    synthetic: true,
     transcripts: input.transcripts,
     ...(input.recordingStartedAtEpochMs !== undefined
       ? { recordingStartedAtEpochMs: input.recordingStartedAtEpochMs }
@@ -115,7 +140,9 @@ export const redactVoiceRecording = (
     ...(input.paddingMs !== undefined ? { paddingMs: input.paddingMs } : {}),
     ...(input.patterns !== undefined ? { patterns: input.patterns } : {}),
   });
-  const ranges = mergeAudioRedactionRanges(derived);
+  const ranges = mergeAudioRedactionRanges(
+    derived.map((r) => ({ ...r, endMs: Math.min(duration, r.endMs) })),
+  );
   const bytes = applyAudioRedaction(input.pcm, input.format, ranges, {
     ...(input.fill !== undefined ? { fill: input.fill } : {}),
   });

@@ -64,7 +64,7 @@ describe("computePcmDurationMs", () => {
 
 describe("createVoiceMemoryRecordingStore", () => {
   test("round-trips an artifact", async () => {
-    const store = createVoiceMemoryRecordingStore();
+    const store = createVoiceMemoryRecordingStore({ synthetic: true });
     const pcm = buildPcm(800);
     const stored = await store.put({
       audioBytes: pcm,
@@ -88,7 +88,10 @@ describe("createVoiceFileRecordingStore", () => {
   test("writes a wav file and metadata sidecar that can be read back", async () => {
     const dir = await mkdtemp(join(tmpdir(), "voice-recording-"));
     try {
-      const store = createVoiceFileRecordingStore({ directory: dir });
+      const store = createVoiceFileRecordingStore({
+        synthetic: true,
+        directory: dir,
+      });
       const pcm = buildPcm(800);
       const stored = await store.put({
         audioBytes: pcm,

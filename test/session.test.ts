@@ -3144,7 +3144,7 @@ test("voice session captures user + assistant audio to recording store on close"
   const adapter = createFakeAdapter();
   const tts = createFakeTTSAdapter();
   const socket = createMockSocket();
-  const recordingStore = createVoiceMemoryRecordingStore();
+  const recordingStore = createVoiceMemoryRecordingStore({ synthetic: true });
 
   const session = createVoiceSession({
     context: {},
@@ -3156,6 +3156,7 @@ test("voice session captures user + assistant audio to recording store on close"
       timeout: 5_000,
     },
     recording: {
+      synthetic: true,
       store: recordingStore,
       userInputFormat: {
         channels: 1,
