@@ -52,7 +52,11 @@ const imageAttachment: VoiceAgentMessageAttachment = {
 describe("createAIVoiceModel multimodal translation", () => {
   test("turns attachments into image content blocks alongside text", async () => {
     const { captured, provider } = captureProvider();
-    const model = createAIVoiceModel({ model: "test", provider });
+    const model = createAIVoiceModel({
+      synthetic: true,
+      model: "test",
+      provider,
+    });
     const messages: VoiceAgentMessage[] = [
       {
         attachments: [imageAttachment],
@@ -88,7 +92,11 @@ describe("createAIVoiceModel multimodal translation", () => {
 
   test("turns document attachments into document content blocks with optional name", async () => {
     const { captured, provider } = captureProvider();
-    const model = createAIVoiceModel({ model: "test", provider });
+    const model = createAIVoiceModel({
+      synthetic: true,
+      model: "test",
+      provider,
+    });
     const messages: VoiceAgentMessage[] = [
       {
         attachments: [
@@ -123,7 +131,11 @@ describe("createAIVoiceModel multimodal translation", () => {
 
   test("keeps the user message as plain string when no attachments are present", async () => {
     const { captured, provider } = captureProvider();
-    const model = createAIVoiceModel({ model: "test", provider });
+    const model = createAIVoiceModel({
+      synthetic: true,
+      model: "test",
+      provider,
+    });
     await model.generate({
       agentId: "a",
       context: {},

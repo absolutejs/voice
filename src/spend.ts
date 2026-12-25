@@ -69,3 +69,4 @@ export function voiceModelStream(
 }
 
 export * from "./provider";
+export * from "./routing";

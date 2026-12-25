@@ -6,6 +6,31 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require durable routing claims, protected verified speech playback and bounded model gateways.",
+					"symbols": [
+						"createVoiceProviderRouter",
+						"createOpenAIVoiceAssistantModel",
+						"createGeminiVoiceAssistantModel",
+						"createAnthropicVoiceAssistantModel",
+						"createJSONVoiceAssistantModel",
+						"createVoiceTTSProviderRouter",
+						"createVoiceSTTProviderRouter",
+						"createCachedTTS",
+						"createAIVoiceModel"
+					],
+					"migration": {
+						"instruction": "Quarantine legacy audio keys and retain replay fences under review. Use managedVoiceRouting for live routes. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.10.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require single-use provider grants, live authorization, bounded transport and independent settlement.",
 					"symbols": [
 						"managedVoiceProviders",

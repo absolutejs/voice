@@ -682,23 +682,31 @@ export const createJSONVoiceAssistantModel = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: VoiceJSONAssistantModelOptions<TContext, TSession, TResult>,
-): VoiceAgentModel<TContext, TSession, TResult> => ({
-  generate: async (input) => {
-    const output = await options.generate(input);
-    if (
-      "assistantText" in output ||
-      "toolCalls" in output ||
-      "complete" in output ||
-      "transfer" in output ||
-      "escalate" in output
-    ) {
-      return output;
-    }
-
-    return options.mapOutput?.(output) ?? normalizeRouteOutput<TResult>(output);
+  options: VoiceJSONAssistantModelOptions<TContext, TSession, TResult> & {
+    synthetic: true;
   },
-});
+): VoiceAgentModel<TContext, TSession, TResult> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
+  return {
+    generate: async (input) => {
+      const output = await options.generate(input);
+      if (
+        "assistantText" in output ||
+        "toolCalls" in output ||
+        "complete" in output ||
+        "transfer" in output ||
+        "escalate" in output
+      ) {
+        return output;
+      }
+
+      return (
+        options.mapOutput?.(output) ?? normalizeRouteOutput<TResult>(output)
+      );
+    },
+  };
+};
 
 // A completion that came back with neither assistant text nor a tool call. The
 // turn produced nothing usable — distinct from a thrown provider error.
@@ -711,8 +719,15 @@ export const createVoiceProviderRouter = <
   TResult = unknown,
   TProvider extends string = string,
 >(
-  options: VoiceProviderRouterOptions<TContext, TSession, TResult, TProvider>,
+  options: VoiceProviderRouterOptions<
+    TContext,
+    TSession,
+    TResult,
+    TProvider
+  > & { synthetic: true },
 ): VoiceAgentModel<TContext, TSession, TResult> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   const providerIds = Object.keys(options.providers) as TProvider[];
   const firstProvider = providerIds[0];
   const orchestrationSurface = options.orchestrationProfile?.resolve(
@@ -1700,10 +1715,14 @@ export const createOpenAIVoiceAssistantModel = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: OpenAIVoiceAssistantModelOptions,
+  options: OpenAIVoiceAssistantModelOptions & { synthetic: true },
 ): VoiceAgentModel<TContext, TSession, TResult> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   // hardenFetch: works around a Bun stale-keepalive hang — see hardenedFetch.ts
   // / UPSTREAM_ISSUES.md. Wraps the caller's fetch too if they supplied one.
+  if (typeof options.fetch !== "function" || options.fetch === globalThis.fetch)
+    throw Error("Offline transport required");
   const fetchImpl = hardenFetch(options.fetch);
   const baseUrl = options.baseUrl ?? "https://api.openai.com/v1";
   const model = options.model ?? "gpt-4.1-mini";
@@ -1945,10 +1964,14 @@ export const createAnthropicVoiceAssistantModel = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: AnthropicVoiceAssistantModelOptions,
+  options: AnthropicVoiceAssistantModelOptions & { synthetic: true },
 ): VoiceAgentModel<TContext, TSession, TResult> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   // hardenFetch: works around a Bun stale-keepalive hang — see hardenedFetch.ts
   // / UPSTREAM_ISSUES.md. Wraps the caller's fetch too if they supplied one.
+  if (typeof options.fetch !== "function" || options.fetch === globalThis.fetch)
+    throw Error("Offline transport required");
   const fetchImpl = hardenFetch(options.fetch);
   const baseUrl = options.baseUrl ?? "https://api.anthropic.com/v1";
   const model = options.model ?? "claude-sonnet-4-5";
@@ -2094,10 +2117,14 @@ export const createGeminiVoiceAssistantModel = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  options: GeminiVoiceAssistantModelOptions,
+  options: GeminiVoiceAssistantModelOptions & { synthetic: true },
 ): VoiceAgentModel<TContext, TSession, TResult> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   // hardenFetch: works around a Bun stale-keepalive hang — see hardenedFetch.ts
   // / UPSTREAM_ISSUES.md. Wraps the caller's fetch too if they supplied one.
+  if (typeof options.fetch !== "function" || options.fetch === globalThis.fetch)
+    throw Error("Offline transport required");
   const fetchImpl = hardenFetch(options.fetch);
   const baseUrl =
     options.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta";

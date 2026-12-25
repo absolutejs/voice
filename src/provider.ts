@@ -556,6 +556,10 @@ async function post(w: Wire, address: string | URL, init: RequestInit) {
 }
 type Raw = { kind: string; open: (options: never) => unknown };
 type Method = (...args: unknown[]) => unknown;
+const bound = new WeakMap<object, string>();
+export function matchesVoiceGrant(open: object, g: VoiceProviderGrant) {
+  return bound.get(open) === digest(g);
+}
 export function voiceProviderAdapter<C, A extends Raw>(
   provider: string,
   make: (options: C) => A,
@@ -756,5 +760,6 @@ export function voiceProviderAdapter<C, A extends Raw>(
   Object.defineProperty(open, Symbol.for("@absolutejs/voice/guarded-open/1"), {
     value: true,
   });
+  bound.set(open, digest(g));
   return { ...base, open } as A;
 }

@@ -156,6 +156,7 @@ export const createVoiceProviderFailureSimulator = <
     TResult,
     TProvider
   >({
+    synthetic: true,
     fallbackMode: "provider-error",
     isProviderError: options.isProviderError,
     isRateLimitError: options.isRateLimitError,

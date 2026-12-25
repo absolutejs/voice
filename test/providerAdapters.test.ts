@@ -86,6 +86,7 @@ test("createVoiceSTTProviderRouter falls back when provider open fails", async (
   const calls: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const router = createVoiceSTTProviderRouter({
+    synthetic: true,
     adapters: {
       backup: {
         kind: "stt",
@@ -145,6 +146,7 @@ test("createVoiceSTTProviderRouter suppresses unhealthy providers until cooldown
   const calls: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const router = createVoiceSTTProviderRouter({
+    synthetic: true,
     adapters: {
       backup: {
         kind: "stt",
@@ -213,6 +215,7 @@ test("createVoiceSTTProviderRouter suppresses unhealthy providers until cooldown
 test("createVoiceSTTProviderRouter ranks providers with quality policy", async () => {
   const calls: string[] = [];
   const router = createVoiceSTTProviderRouter({
+    synthetic: true,
     adapters: {
       accurate: {
         kind: "stt",
@@ -260,6 +263,7 @@ test("createVoiceSTTProviderRouter ranks providers with quality policy", async (
 test("createVoiceSTTProviderRouter applies policy budget filters before ranking", async () => {
   const calls: string[] = [];
   const router = createVoiceSTTProviderRouter({
+    synthetic: true,
     adapters: {
       cheap: {
         kind: "stt",
@@ -321,6 +325,7 @@ test("createVoiceTTSProviderRouter retries send on fallback provider", async () 
   const sent: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const router = createVoiceTTSProviderRouter({
+    synthetic: true,
     adapters: {
       backup: createTTSAdapter({
         onSend: (text) => {
@@ -374,6 +379,7 @@ test("createVoiceTTSProviderRouter retries send on fallback provider", async () 
 test("createVoiceTTSProviderRouter skips suppressed provider on later sessions", async () => {
   const calls: string[] = [];
   const router = createVoiceTTSProviderRouter({
+    synthetic: true,
     adapters: {
       backup: createTTSAdapter({
         onOpen: () => {
@@ -408,6 +414,7 @@ test("createVoiceTTSProviderRouter skips suppressed provider on later sessions",
 test("createVoiceTTSProviderRouter ranks providers with latency policy", async () => {
   const calls: string[] = [];
   const router = createVoiceTTSProviderRouter({
+    synthetic: true,
     adapters: {
       fast: createTTSAdapter({
         onOpen: () => {
@@ -441,6 +448,7 @@ test("createVoiceTTSProviderRouter ranks providers with latency policy", async (
 test("createVoiceTTSProviderRouter applies cost-cap policy", async () => {
   const calls: string[] = [];
   const router = createVoiceTTSProviderRouter({
+    synthetic: true,
     adapters: {
       cheap: createTTSAdapter({
         onOpen: () => {
@@ -477,6 +485,7 @@ test("createVoiceTTSProviderRouter stops on ambiguous open timeout", async () =>
   const calls: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const router = createVoiceTTSProviderRouter({
+    synthetic: true,
     adapters: {
       backup: createTTSAdapter({
         onOpen: () => {

@@ -48,6 +48,7 @@ const createInput = (): VoiceAgentModelInput => ({
 
 test("createJSONVoiceAssistantModel maps JSON into route results", async () => {
   const model = createJSONVoiceAssistantModel({
+    synthetic: true,
     generate: () => ({
       assistantText: "Done.",
       complete: true,
@@ -63,6 +64,7 @@ test("createJSONVoiceAssistantModel maps JSON into route results", async () => {
 test("createVoiceProviderRouter uses the selected provider when healthy", async () => {
   const calls: string[] = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["primary", "backup"],
     providers: {
       backup: {
@@ -96,6 +98,7 @@ test("createVoiceProviderRouter uses the selected provider when healthy", async 
 test("createVoiceProviderRouter falls back on provider errors", async () => {
   const events: Array<Record<string, unknown>> = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["primary", "backup"],
     onProviderEvent: (event) => {
       events.push(event);
@@ -146,6 +149,7 @@ test("createVoiceProviderRouter falls back on provider errors", async () => {
 test("createVoiceProviderRouter classifies OpenAI SSE inactivity and recovers", async () => {
   const events: Array<Record<string, unknown>> = [];
   const stalledOpenAI = createOpenAIVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async () =>
       new Response(new ReadableStream({ start() {} }), {
@@ -155,6 +159,7 @@ test("createVoiceProviderRouter classifies OpenAI SSE inactivity and recovers", 
     streamInactivityMs: 5,
   });
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["openai", "backup"],
     onProviderEvent: (event) => events.push(event),
     providers: {
@@ -189,6 +194,7 @@ test("createVoiceProviderRouter classifies OpenAI SSE inactivity and recovers", 
 test("createVoiceProviderRouter does not fall back on fatal errors", async () => {
   const events: Array<Record<string, unknown>> = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["primary", "backup"],
     isProviderError: () => false,
     onProviderEvent: (event) => {
@@ -225,6 +231,7 @@ test("createVoiceProviderRouter does not fall back on fatal errors", async () =>
 test("createVoiceProviderRouter can prefer the cheapest allowed provider", async () => {
   const calls: string[] = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     allowProviders: ["fast", "cheap"],
     policy: "prefer-cheapest",
     providerProfiles: {
@@ -274,6 +281,7 @@ test("createVoiceProviderRouter can prefer the cheapest allowed provider", async
 test("createVoiceProviderRouter can prefer the highest quality provider", async () => {
   const calls: string[] = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     policy: "quality-first",
     providerProfiles: {
       cheap: {
@@ -316,6 +324,7 @@ test("createVoiceProviderRouter can prefer the highest quality provider", async 
 test("createVoiceProviderRouter applies budget filters before ranking", async () => {
   const calls: string[] = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     policy: {
       maxCost: 5,
       minQuality: 0.8,
@@ -373,6 +382,7 @@ test("createVoiceProviderRouter applies budget filters before ranking", async ()
 test("resolveVoiceProviderRoutingPolicyPreset exposes cost cap routing", async () => {
   const calls: string[] = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     policy: resolveVoiceProviderRoutingPolicyPreset("cost-cap", {
       maxCost: 3,
     }),
@@ -442,6 +452,7 @@ test("createVoiceProviderOrchestrationProfile resolves surface-specific routing 
     },
   });
   const model = createVoiceProviderRouter({
+    synthetic: true,
     orchestrationProfile: profile,
     orchestrationSurface: "live-call",
     providers: {
@@ -499,6 +510,7 @@ test("createVoiceProviderOrchestrationProfile composes fallback and circuit brea
     },
   });
   const model = createVoiceProviderRouter({
+    synthetic: true,
     onProviderEvent: (event) => {
       events.push(event);
     },
@@ -544,6 +556,7 @@ test("createVoiceProviderOrchestrationProfile composes fallback and circuit brea
 test("createVoiceProviderRouter can fall back only on rate limits", async () => {
   const calls: string[] = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["primary", "backup"],
     fallbackMode: "rate-limit",
     providers: {
@@ -574,6 +587,7 @@ test("createVoiceProviderRouter suppresses unhealthy providers until cooldown ex
   const calls: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["primary", "backup"],
     onProviderEvent: (event) => {
       events.push(event);
@@ -643,6 +657,7 @@ test("createVoiceProviderRouter falls back when provider exceeds latency budget"
   const calls: string[] = [];
   const events: Array<Record<string, unknown>> = [];
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["primary", "backup"],
     onProviderEvent: (event) => {
       events.push(event);
@@ -716,6 +731,7 @@ const sseResponse = (events: Array<Record<string, unknown>>) =>
 test("createOpenAIVoiceAssistantModel maps tool calls from the responses stream", async () => {
   const requests: Array<Record<string, unknown>> = [];
   const model = createOpenAIVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -771,6 +787,7 @@ test("createOpenAIVoiceAssistantModel streams assistant text via onTextDelta", a
   const usage: Record<string, unknown>[] = [];
   const deltas: string[] = [];
   const model = createOpenAIVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async () =>
       sseResponse([
@@ -803,6 +820,7 @@ test("createOpenAIVoiceAssistantModel streams assistant text via onTextDelta", a
 test("createOpenAIVoiceAssistantModel sends tool outputs as function call outputs", async () => {
   const requests: Array<Record<string, unknown>> = [];
   const model = createOpenAIVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -856,6 +874,7 @@ test("createOpenAIVoiceAssistantModel sends tool outputs as function call output
 test("createAnthropicVoiceAssistantModel maps tool calls from content blocks", async () => {
   const requests: Array<Record<string, unknown>> = [];
   const model = createAnthropicVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -922,6 +941,7 @@ test("createAnthropicVoiceAssistantModel maps tool calls from content blocks", a
 test("createAnthropicVoiceAssistantModel sends tool results as tool_result blocks", async () => {
   const requests: Array<Record<string, unknown>> = [];
   const model = createAnthropicVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -992,6 +1012,7 @@ test("createAnthropicVoiceAssistantModel sends tool results as tool_result block
 test("createAnthropicVoiceAssistantModel streams assistant text via onTextDelta", async () => {
   const deltas: string[] = [];
   const model = createAnthropicVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async () =>
       sseResponse([
@@ -1025,6 +1046,7 @@ test("createAnthropicVoiceAssistantModel streams assistant text via onTextDelta"
 test("createGeminiVoiceAssistantModel maps function calls from candidate parts", async () => {
   const requests: Array<Record<string, unknown>> = [];
   const model = createGeminiVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -1088,6 +1110,7 @@ test("createGeminiVoiceAssistantModel maps function calls from candidate parts",
 test("createGeminiVoiceAssistantModel sends function responses", async () => {
   const requests: Array<Record<string, unknown>> = [];
   const model = createGeminiVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -1175,6 +1198,7 @@ test.each(["server_error", "rate_limit_exceeded"])(
     const usage: Record<string, unknown>[] = [];
     const events: string[] = [];
     const primary = createOpenAIVoiceAssistantModel({
+      synthetic: true,
       apiKey: "test-key",
       fetch: async () => {
         primaryCalls += 1;
@@ -1194,6 +1218,7 @@ test.each(["server_error", "rate_limit_exceeded"])(
       },
     });
     const router = createVoiceProviderRouter({
+      synthetic: true,
       selectProvider: () => "openai",
       fallback: ["backup"],
       fallbackMode:
@@ -1240,6 +1265,7 @@ test.each([
   "Responses stream failures do not return partial tool calls: %j",
   async (terminal) => {
     const model = createOpenAIVoiceAssistantModel({
+      synthetic: true,
       apiKey: "test-key",
       fetch: async () =>
         sseResponse([
@@ -1269,12 +1295,14 @@ test("nested Responses token limits retain their reason and activate rate-limit-
     rateLimited?: boolean;
   }> = [];
   const router = createVoiceProviderRouter({
+    synthetic: true,
     selectProvider: () => "openai",
     fallback: ["backup"],
     fallbackMode: "rate-limit",
     providerHealth: true,
     providers: {
       openai: createOpenAIVoiceAssistantModel({
+        synthetic: true,
         apiKey: "test-key",
         fetch: async () =>
           sseResponse([
@@ -1320,6 +1348,7 @@ test("primary rate limit then backup header timeout remains a classified termina
   const events: Array<Record<string, unknown>> = [];
   const terminal = new VoiceFetchHeadersTimeoutError(6000, 2);
   const model = createVoiceProviderRouter({
+    synthetic: true,
     fallback: ["anthropic"],
     fallbackMode: "provider-error",
     onProviderEvent: (event) => events.push(event),
@@ -1356,6 +1385,7 @@ const anthropicRequestFor = async (
 ) => {
   const requests: Array<Record<string, unknown>> = [];
   const voiceModel = createAnthropicVoiceAssistantModel({
+    synthetic: true,
     apiKey: "test-key",
     fetch: async (_url, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);

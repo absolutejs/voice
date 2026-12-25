@@ -483,8 +483,12 @@ export const createVoiceSTTProviderRouter = <
   TProvider extends string = string,
   TOptions extends STTAdapterOpenOptions = STTAdapterOpenOptions,
 >(
-  options: VoiceSTTProviderRouterOptions<TProvider, TOptions>,
+  options: VoiceSTTProviderRouterOptions<TProvider, TOptions> & {
+    synthetic: true;
+  },
 ): STTAdapter<TOptions> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   const resolver = createResolver(options);
 
   return delegateVoice({
@@ -582,8 +586,12 @@ export const createVoiceTTSProviderRouter = <
   TProvider extends string = string,
   TOptions extends TTSAdapterOpenOptions = TTSAdapterOpenOptions,
 >(
-  options: VoiceTTSProviderRouterOptions<TProvider, TOptions>,
+  options: VoiceTTSProviderRouterOptions<TProvider, TOptions> & {
+    synthetic: true;
+  },
 ): TTSAdapter<TOptions> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   const resolver = createResolver(options);
 
   return delegateVoice({
