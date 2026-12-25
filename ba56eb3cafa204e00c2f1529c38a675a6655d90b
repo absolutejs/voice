@@ -1,0 +1,4 @@
+{
+  "statement": "npm latest @absolutejs/voice@0.4.0 commit ba56eb3cafa204e00c2f1529c38a675a6655d90b tree c7a0426938ff8a09ca8333779ebeb0c8443d78d4 signed build 557c0d57d5a7acc5723cb471f35a61ad520831df\nnpm integrity sha512-oLHHiN2ZqXCMciw33LvOJ0YGro02MLbRKQ5M3kb9eqCBq7xnxHoCKoouaVuvRqejxHql05smFRwcdg/UiWRo0w==\n8645c7af19cfe0d72db0b65b14fbc7f378c7e640f00974b887dabc92d3e84fb1  voice.tgz\n603005251b89262553af4fbd97d94a9a55e7ee95b9183c7a41c8a54ea9b62615  proof.json\n46e61dbddd064c095c944f480f8322844fdaccde4a2a0d1c332e924a6a08e3bc  checks.log\n6bfac31fbcce7185e6add24065cfcaaa538c4c226ce350c87cf3af5ab291f8ec  public.pem\nvoice.tgz wtGJIlbJ8arg+0iP/82NBzZ6dp5POogYcPgaqeXF6obbwId2LoOxW4MQKvtwfBFqP+uFa06tLOWQdJStvm2XAw==\n",
+  "signature": "nOJsYMlw02TDkiaOXVrv7ioPcKOsDnMsx3CbveVg+F3XVoSR/VpcVOLu640dL+cMm9HusVvyp6Er7Q+KxpqmCQ=="
+}
