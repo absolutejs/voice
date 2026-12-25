@@ -127,7 +127,11 @@ test("agent sees prior turns as conversation history", async () => {
       return { assistantText: "noted" };
     },
   };
-  const agent = createVoiceAgent({ id: "hist-agent", model });
+  const agent = createVoiceAgent({
+    id: "hist-agent",
+    model,
+    syntheticHistory: true,
+  });
   await runVoiceConversationSimulation({
     agent,
     caller: createScriptedVoiceCaller(["first", "second", "third"]),
@@ -144,4 +148,21 @@ test("renderVoiceSimulationTranscript formats caller/agent lines", () => {
     { at: 1, role: "agent", text: "hi there" },
   ]);
   expect(text).toBe("Caller: hello\nAgent: hi there");
+});
+test("default conversation exposes only current turn", async () => {
+  const seen: number[] = [];
+  const agent = createVoiceAgent({
+    id: "private",
+    model: {
+      generate: ({ messages }) => {
+        seen.push(messages.length);
+        return { assistantText: "ok" };
+      },
+    },
+  });
+  await runVoiceConversationSimulation({
+    agent,
+    caller: createScriptedVoiceCaller(["first", "second", "third"]),
+  });
+  expect(seen).toEqual([1, 1, 1]);
 });

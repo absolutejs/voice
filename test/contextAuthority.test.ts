@@ -228,3 +228,32 @@ pg(
     }
   },
 );
+pg(
+  "summary writes need provenance review and historical attachments need turn approval",
+  async () => {
+    const { db, mem, change } = await fixture();
+    try {
+      const summary = {
+        ...change,
+        value: { ...change.value, kind: "summary" as const },
+      };
+      await expect(mem.write(summary)).rejects.toThrow();
+      await expect(
+        mem.write(summary, { ...proof, evidence: "unverified" }),
+      ).rejects.toThrow();
+      await mem.write(summary, proof);
+      await mem.write({ ...change, key: "previous", operation: "previous" });
+      const c = await mem.context("current", ["previous"], undefined, true);
+      expect(c.history[0]?.attachments).toBeUndefined();
+      await mem.write({
+        ...change,
+        key: "previous",
+        operation: "replace",
+        expected: 1,
+      });
+      await expect(c.check()).rejects.toThrow();
+    } finally {
+      await db.close();
+    }
+  },
+);
