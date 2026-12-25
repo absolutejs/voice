@@ -97,6 +97,16 @@ async function fixture() {
     async authorize(t, who, phase, detail) {
       return phase === "close" || phase === "inspect" || state.allowed;
     },
+    async history(t, who, prior) {
+      return (
+        prior ?? {
+          assistant: "a",
+          subject: who.actor,
+          consent: "yes",
+          expiresAt: Date.now() + 120000,
+        }
+      );
+    },
     async approve(t, who) {
       return {
         cost:
@@ -381,6 +391,66 @@ pg(
       await Bun.sleep(100);
     } finally {
       await app.stop(true);
+      await db.close();
+    }
+  },
+);
+
+pg("revocation strips content and retains unresolved turn fences", async () => {
+  const { api, scope, db, state, connect, say, host } = await fixture();
+  try {
+    const c = await connect();
+    state.verify = false;
+    await say(c);
+    await c.close();
+    const before = await api.inspect(scope);
+    await api.invalidate(scope);
+    expect((await api.inspect(scope)).unresolved).toEqual(before.unresolved);
+    const key = require("node:crypto")
+      .createHash("sha256")
+      .update(JSON.stringify(["browser", scope.tenant, scope.session]))
+      .digest("hex");
+    await host.ledger.transaction(key, async (_, row) => {
+      expect(row?.purged).toBeTruthy();
+      expect(row?.snapshot).toBeUndefined();
+      expect(row?.receipts.some((x) => x.turn || x.result)).toBe(false);
+    });
+  } finally {
+    await db.close();
+  }
+});
+pg(
+  "reviewed legacy browser upgrade denies stale evidence and prevents reuse after quarantine",
+  async () => {
+    const { api, scope, db, host, grant } = await fixture();
+    try {
+      await grant();
+      const key = require("node:crypto")
+        .createHash("sha256")
+        .update(JSON.stringify(["browser", scope.tenant, scope.session]))
+        .digest("hex");
+      await host.ledger.transaction(key, async (_, row, save) => {
+        delete row!.version;
+        delete row!.history;
+        save(row!);
+      });
+      await expect(grant()).rejects.toThrow();
+      const expected = (await api.inspect(scope)).digest;
+      const p = {
+        operator: "operator",
+        evidence: "proof",
+        reason: "legacy",
+        stopped: true as const,
+      };
+      await expect(
+        api.upgradeHistory(scope, "stale", p, "adopt"),
+      ).rejects.toThrow();
+      await api.upgradeHistory(scope, expected, p, "quarantine");
+      await expect(grant()).rejects.toThrow();
+      await expect(
+        api.upgradeHistory(scope, expected, p, "adopt"),
+      ).rejects.toThrow();
+    } finally {
       await db.close();
     }
   },

@@ -65,7 +65,17 @@ type Receipt = {
   turn?: VoiceTurnRecord;
   review?: Review;
 };
+type HistoryPolicy = {
+  assistant: string;
+  subject: string | null;
+  consent: string;
+  expiresAt: number;
+};
 type Row = {
+  history?: HistoryPolicy;
+  purged?: number;
+  version?: 2;
+
   legacyOwner?: BrowserVoiceScope;
   binding?: Binding;
   legacy?: Review;
@@ -106,6 +116,7 @@ const same = (a: BrowserVoiceScope, b: BrowserVoiceScope) =>
   hash(identity(a)) === hash(identity(b));
 const slot = (s: BrowserVoiceScope) => hash(["browser", s.tenant, s.session]);
 const initial = (): Row => ({
+  version: 2,
   grants: [],
   generation: 0,
   receipts: [],
@@ -190,8 +201,15 @@ type Phase =
   | "close"
   | "inspect"
   | "settle"
+  | "purge"
   | "adopt";
 export type BrowserVoiceHost<T> = {
+  history(
+    tx: T,
+    owner: BrowserVoiceScope,
+    prior?: HistoryPolicy,
+  ): Promise<HistoryPolicy>;
+
   origin: string;
   path: string;
   ledger: BrowserVoiceLedger<T>;
@@ -288,6 +306,39 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       return copy(await fn(t, r, () => save(r)));
     });
   }
+  function clear(r: Row) {
+    r.ended = true;
+    r.blocked = true;
+    r.purged ??= Date.now();
+    r.grants = [];
+    delete r.snapshot;
+    delete r.history;
+    for (const x of r.receipts) {
+      delete x.turn;
+      delete x.result;
+    }
+    if (r.receipts.some((x) => x.status === "started")) r.held = true;
+  }
+  async function policy(t: T, r: Row, who: BrowserVoiceScope) {
+    const v = copy(
+      await h.history(
+        t,
+        copy(r.binding?.owner ?? r.legacyOwner ?? who),
+        copy(r.history),
+      ),
+    );
+    check(
+      !r.purged &&
+        id(v.assistant) &&
+        (v.subject === null || id(v.subject)) &&
+        id(v.consent) &&
+        Number.isSafeInteger(v.expiresAt) &&
+        v.expiresAt > Date.now() &&
+        v.expiresAt <= Date.now() + 365 * 86400000 &&
+        (!r.history || hash(v) === hash(r.history)),
+    );
+    r.history = v;
+  }
   async function allow(
     t: T,
     r: Row,
@@ -296,6 +347,14 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
     phase: Phase,
     operation?: unknown,
   ) {
+    if (
+      !["review", "close", "inspect", "settle", "adopt", "purge"].includes(
+        phase,
+      )
+    ) {
+      check(r.version === 2 && !r.purged);
+      await policy(t, r, who);
+    }
     check(
       (await h.authorize(
         t,
@@ -339,7 +398,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
   }
   function usable(r: Row) {
     check(
-      !r.blocked &&
+      r.version === 2 &&
+        !r.blocked &&
         !r.held &&
         !r.ended &&
         !r.final &&
@@ -366,6 +426,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
             r.active && r.binding && who.account === r.binding.owner.account,
           );
         await allow(t, r, who, mode, "issue");
+        if (mode === "speaker") r.legacyOwner ??= who;
         const now = Date.now();
         r.grants = r.grants.filter((x) => x.expires > now);
         check(r.grants.length < 64);
@@ -465,7 +526,10 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         who,
         b,
         connection: r.active.id,
-        until: mode === "speaker" ? b.deadline : grant.until,
+        until: Math.min(
+          r.history!.expiresAt,
+          mode === "speaker" ? b.deadline : grant.until,
+        ),
       };
     });
   }
@@ -653,6 +717,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         check((await h.verify(t, copy(b), copy(verified))) === true);
         if (rec.kind === "end") r.ended = true;
         Object.assign(rec, verified);
+        if (r.purged || !r.history || r.history.expiresAt <= Date.now())
+          clear(r);
         save();
       });
     }
@@ -825,7 +891,11 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
           return tx(who, async (t, r) => {
             check(r.active?.id === connection);
             await allow(t, r, who, mode, "inspect");
-            return r.snapshot;
+            check(!r.purged && r.version === 2);
+            await policy(t, r, who);
+            const snap = copy(r.snapshot);
+            if (snap) for (const turn of snap.turns) delete turn.attachments;
+            return snap;
           });
         },
         async getOrCreate(key) {
@@ -845,6 +915,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
                 (y) => y.status === "confirmed" && y.turn?.id === x.id,
               ),
             );
+            for (const turn of value.turns) delete turn.attachments;
             value.transcripts = value.turns.flatMap((x) => x.transcripts);
             r.snapshot = value;
             save();
@@ -1039,6 +1110,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       delete r.active;
       r.held = false;
       r.grants = [];
+      if (r.purged || !r.history || r.history.expiresAt <= Date.now()) clear(r);
       r.reviews.push(p);
       save();
     });
@@ -1103,13 +1175,24 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       await review(t, who, { snapshot, keys }, p);
       r.legacy = p;
       r.legacyOwner = who;
-      if (!snapshot) r.blocked = true;
-      else {
+      if (!snapshot) {
+        r.blocked = true;
+        r.receipts = keys.map((key) => ({
+          key,
+          digest: hash(key),
+          status: "excluded",
+          kind: "turn",
+          review: p,
+        }));
+      } else {
         check(
           snapshot.id === who.session &&
             snapshot.turns.length === keys.length &&
             snapshot.turns.every((x) => id(x.id)),
         );
+        await policy(t, r, who);
+        check(new Set(snapshot.turns.map((x) => x.id)).size === keys.length);
+        for (const turn of snapshot.turns) delete turn.attachments;
         const v = createVoiceSessionRecord(who.session);
         v.turns = snapshot.turns;
         v.transcripts = v.turns.flatMap((x) => x.transcripts);
@@ -1193,6 +1276,49 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
   }
   const api = {
     issue,
+    async upgradeHistory(
+      scope: BrowserVoiceScope,
+      expected: string,
+      proof: Review,
+      decision: "adopt" | "quarantine",
+    ) {
+      const who = identity(scope),
+        p = copy(proof);
+      await tx(who, async (t, r, save) => {
+        check(
+          !r.version &&
+            !r.active &&
+            hash(r) === expected &&
+            (decision === "adopt" || decision === "quarantine"),
+        );
+        await allow(t, r, who, "speaker", "adopt");
+        await review(t, who, { expected, decision }, p);
+        if (decision === "adopt") {
+          check(
+            !r.held &&
+              !r.blocked &&
+              !r.receipts.some((x) => x.status === "started") &&
+              same(who, r.binding?.owner ?? r.legacyOwner!),
+          );
+          await policy(t, r, who);
+        } else clear(r);
+        r.grants = [];
+        r.generation++;
+        r.version = 2;
+        r.reviews.push(p);
+        save();
+      });
+    },
+    async purgeExpired(scope: BrowserVoiceScope) {
+      const who = identity(scope);
+      await tx(who, async (t, r, save) => {
+        check(r.purged || (r.history && r.history.expiresAt <= Date.now()));
+        await allow(t, r, who, "speaker", "purge");
+        clear(r);
+        save();
+      });
+      await active.get(slot(who))?.stop(true);
+    },
     open,
     inspect,
     recover,
@@ -1203,8 +1329,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       const who = identity(scope);
       await tx(who, async (t, r, save) => {
         await allow(t, r, who, "speaker", "close");
-        r.ended = true;
-        r.grants = [];
+        check(same(who, r.binding?.owner ?? r.legacyOwner!));
+        clear(r);
         save();
       });
       await active.get(slot(who))?.stop(true);

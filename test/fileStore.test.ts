@@ -675,6 +675,7 @@ test("createVoiceFileAuditSinkDeliveryStore persists queued audit deliveries", a
 test("createVoiceFileAssistantMemoryStore persists namespaced memory records", async () => {
   const directory = join(tmpdir(), `voice-memory-${crypto.randomUUID()}`);
   const store = createVoiceFileAssistantMemoryStore({
+    synthetic: true,
     directory,
   });
 

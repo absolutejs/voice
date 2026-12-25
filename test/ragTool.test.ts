@@ -49,7 +49,7 @@ const sampleResults: readonly VoiceRAGQueryResult[] = [
 describe("createVoiceRAGTool", () => {
   test("emits a Vapi-shaped JSON schema with default name", () => {
     const { collection } = buildFakeCollection(sampleResults);
-    const tool = createVoiceRAGTool(collection);
+    const tool = createVoiceRAGTool(collection, { synthetic: true });
     expect(tool.name).toBe("searchKnowledgeBase");
     expect(tool.parameters).toMatchObject({
       properties: {
@@ -68,6 +68,7 @@ describe("createVoiceRAGTool", () => {
   test("exposes a filter property only when allowedFilterKeys is set", () => {
     const { collection } = buildFakeCollection(sampleResults);
     const tool = createVoiceRAGTool(collection, {
+      synthetic: true,
       allowedFilterKeys: ["productLine", "language"],
     });
     expect(tool.parameters).toMatchObject({
@@ -86,6 +87,7 @@ describe("createVoiceRAGTool", () => {
   test("clamps topK to the configured maxTopK and forwards it to the collection", async () => {
     const { calls, collection } = buildFakeCollection(sampleResults);
     const tool = createVoiceRAGTool(collection, {
+      synthetic: true,
       maxTopK: 5,
       topK: 3,
     });
@@ -99,7 +101,7 @@ describe("createVoiceRAGTool", () => {
 
   test("falls back to default topK when the LLM omits or sends garbage", async () => {
     const { calls, collection } = buildFakeCollection(sampleResults);
-    const tool = createVoiceRAGTool(collection, { topK: 4 });
+    const tool = createVoiceRAGTool(collection, { synthetic: true, topK: 4 });
     await tool.execute(stubExecuteEnvironment({ query: "hello" }));
     expect(calls[0]?.topK).toBe(4);
     await tool.execute(
@@ -110,7 +112,7 @@ describe("createVoiceRAGTool", () => {
 
   test("returns a friendly message when query is missing or empty", async () => {
     const { calls, collection } = buildFakeCollection(sampleResults);
-    const tool = createVoiceRAGTool(collection);
+    const tool = createVoiceRAGTool(collection, { synthetic: true });
     const result = await tool.execute(stubExecuteEnvironment({ query: "   " }));
     expect(calls.length).toBe(0);
     expect(result.citations).toEqual([]);
@@ -120,6 +122,7 @@ describe("createVoiceRAGTool", () => {
   test("drops disallowed filter keys and merges fixedFilter", async () => {
     const { calls, collection } = buildFakeCollection(sampleResults);
     const tool = createVoiceRAGTool(collection, {
+      synthetic: true,
       allowedFilterKeys: ["productLine"],
       fixedFilter: { tenantId: "tenant-9" },
     });
@@ -142,6 +145,7 @@ describe("createVoiceRAGTool", () => {
     const { collection } = buildFakeCollection(sampleResults);
     type Ctx = { tenantId: string };
     const tool = createVoiceRAGTool<Ctx>(collection, {
+      synthetic: true,
       fixedFilter: ({ context }) => ({ tenantId: context.tenantId }),
       formatResult: (citations, args) =>
         `tenant=${String((args.filter ?? {}).tenantId)} hits=${String(citations.length)}`,
@@ -155,7 +159,7 @@ describe("createVoiceRAGTool", () => {
 
   test("default formatter renders numbered citations with score and source", async () => {
     const { collection } = buildFakeCollection(sampleResults);
-    const tool = createVoiceRAGTool(collection);
+    const tool = createVoiceRAGTool(collection, { synthetic: true });
     const result = await tool.execute(
       stubExecuteEnvironment({ query: "voice intro" }),
     );
@@ -168,7 +172,7 @@ describe("createVoiceRAGTool", () => {
 
   test("renders an empty-results message when nothing matches", async () => {
     const { collection } = buildFakeCollection([]);
-    const tool = createVoiceRAGTool(collection);
+    const tool = createVoiceRAGTool(collection, { synthetic: true });
     const result = await tool.execute(
       stubExecuteEnvironment({ query: "missing topic" }),
     );
@@ -188,7 +192,10 @@ describe("createVoiceRAGTool", () => {
         title: "long",
       },
     ]);
-    const tool = createVoiceRAGTool(collection, { maxChunkChars: 50 });
+    const tool = createVoiceRAGTool(collection, {
+      synthetic: true,
+      maxChunkChars: 50,
+    });
     const result = await tool.execute(
       stubExecuteEnvironment({ query: "long" }),
     );
@@ -200,6 +207,7 @@ describe("createVoiceRAGTool", () => {
   test("uses resultToMessage when provided so the LLM sees a custom string", async () => {
     const { collection } = buildFakeCollection(sampleResults);
     const tool = createVoiceRAGTool(collection, {
+      synthetic: true,
       resultToMessage: (result) =>
         `Got ${String(result.citations.length)} hits for "${result.query}".`,
     });

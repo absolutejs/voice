@@ -220,6 +220,11 @@ export type VoiceAssistantOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 > = VoiceAssistantAgentSource<TContext, TSession, TResult> & {
+  contextAccess?: VoiceAgentOptions<
+    TContext,
+    TSession,
+    TResult
+  >["contextAccess"];
   artifactPlan?: VoiceAssistantArtifactPlan<TContext, TSession, TResult>;
   experiment?: VoiceAssistantExperiment<TContext, TSession, TResult>;
   guardrails?: VoiceAssistantGuardrails<TContext, TSession, TResult>;
@@ -446,6 +451,7 @@ export const createVoiceAssistant = <
     });
   } else {
     agent = createVoiceAgent({
+      contextAccess: options.contextAccess,
       id: options.id,
       maxToolRounds: options.maxToolRounds,
       model: options.model,
@@ -529,6 +535,7 @@ export const createVoiceAssistant = <
     const runner =
       variant && baseModelOptions
         ? createVoiceAgent({
+            contextAccess: options.contextAccess,
             id: `${options.id}:${variant.id}`,
             maxToolRounds:
               variant.maxToolRounds ?? baseModelOptions.maxToolRounds,

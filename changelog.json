@@ -6,6 +6,38 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require protected caller memory, verified history and scoped retrieval.",
+					"symbols": [
+						"createVoiceAgent",
+						"createVoiceAssistant",
+						"createVoiceRAGTool",
+						"createVoiceMemoryAssistantMemoryStore",
+						"createVoiceFileAssistantMemoryStore",
+						"createVoiceAssistantMemoryHandle",
+						"summarizeVoiceCallerTranscript",
+						"buildVoiceCallerMemoryNamespace",
+						"managedBrowserVoice",
+						"SummarizeVoiceCallerTranscriptOptions",
+						"VoiceRAGToolOptions",
+						"BrowserVoiceHost",
+						"VoiceAssistantOptions",
+						"VoiceAssistantMemoryOptions",
+						"VoiceAgentOptions",
+						"createVoiceDrizzleAssistantMemoryStore"
+					],
+					"migration": {
+						"instruction": "Review legacy records offline and configure managedVoiceMemory. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.11.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require durable routing claims, protected verified speech playback and bounded model gateways.",
 					"symbols": [
 						"createVoiceProviderRouter",

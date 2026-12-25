@@ -425,6 +425,7 @@ export const createVoiceDrizzleRuntimeStorage = <
       db: options.db,
     }),
     memories: createVoiceDrizzleAssistantMemoryStore<TMemory>({
+      synthetic: true,
       db: options.db,
     }),
     reviews: createDrizzleReviewStore<TReview>(options.db),

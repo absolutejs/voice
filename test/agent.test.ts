@@ -788,6 +788,7 @@ test("createVoiceAgentSquad can reroute handoffs through policy", async () => {
     },
   });
   const retention = createVoiceAgent({
+    syntheticHistory: true,
     id: "retention",
     model: {
       generate: ({ messages }) => {
@@ -930,6 +931,7 @@ test("createVoiceAgentSquad can apply handoff context policy for the next specia
     },
   });
   const billing = createVoiceAgent({
+    syntheticHistory: true,
     id: "billing",
     model: {
       generate: ({ messages, system }) => {
@@ -1505,7 +1507,7 @@ test("createVoiceAgent surfaces RAG citations from the knowledge-base tool", asy
       },
     ],
   };
-  const ragTool = createVoiceRAGTool(collection);
+  const ragTool = createVoiceRAGTool(collection, { synthetic: true });
 
   const model: VoiceAgentModel = {
     generate: ({ messages }) => {

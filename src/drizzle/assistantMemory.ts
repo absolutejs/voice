@@ -104,6 +104,8 @@ const createDrizzleAssistantMemoryStore = <
 export const createVoiceDrizzleAssistantMemoryStore = <
   TRecord extends VoiceAssistantMemoryRecord = VoiceAssistantMemoryRecord,
 >(
-  options: VoiceDrizzleStoreOptions,
-): VoiceAssistantMemoryStore<TRecord> =>
-  createDrizzleAssistantMemoryStore<TRecord>(options.db);
+  options: VoiceDrizzleStoreOptions & { synthetic: true },
+): VoiceAssistantMemoryStore<TRecord> => {
+  if (options?.synthetic !== true) throw Error("Use managedVoiceMemory");
+  return createDrizzleAssistantMemoryStore<TRecord>(options.db);
+};

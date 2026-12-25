@@ -17,22 +17,24 @@ export type VoiceCallerMemorySnapshot = {
 
 export const VOICE_CALLER_MEMORY_KEY = "caller-memory-snapshot";
 
-const normalizeIdentifier = (value: string) =>
-  value
-    .trim()
-    .replace(/[^a-zA-Z0-9+@._-]/g, "-")
-    .toLowerCase();
-
 export const buildVoiceCallerMemoryNamespace = (
   identity: VoiceCallerIdentity | undefined,
   prefix = "caller",
+  session?: string,
 ) => {
-  const identifier =
-    identity?.externalId ?? identity?.phone ?? identity?.email ?? "anonymous";
-
-  return `${prefix}:${normalizeIdentifier(identifier)}`;
+  const kind =
+    identity?.externalId !== undefined
+      ? "externalId"
+      : identity?.phone !== undefined
+        ? "phone"
+        : identity?.email !== undefined
+          ? "email"
+          : null;
+  const value = kind ? identity?.[kind] : session;
+  if (!value?.trim() || value.length > 256 || !prefix.trim())
+    throw Error("Caller or session required");
+  return JSON.stringify([prefix, kind ?? "session", value]);
 };
-
 export type CreateVoiceCallerMemoryNamespaceOptions<
   TContext = unknown,
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
@@ -56,7 +58,11 @@ export const createVoiceCallerMemoryNamespace =
   async (input: VoiceAssistantMemoryNamespaceInput<TContext, TSession>) => {
     const identity = await Promise.resolve(options.identifyCaller(input));
 
-    return buildVoiceCallerMemoryNamespace(identity, options.prefix);
+    return buildVoiceCallerMemoryNamespace(
+      identity,
+      options.prefix,
+      input.session.id,
+    );
   };
 
 export type VoiceCallerMemoryCompletion = (input: {
@@ -65,6 +71,7 @@ export type VoiceCallerMemoryCompletion = (input: {
 }) => Promise<string>;
 
 export type SummarizeVoiceCallerTranscriptOptions = {
+  synthetic: true;
   completion: VoiceCallerMemoryCompletion;
   previousSnapshot?: VoiceCallerMemorySnapshot;
   systemPrompt?: string;
@@ -151,6 +158,14 @@ export type VoiceCallerMemorySummarizerInput = {
 export const summarizeVoiceCallerTranscript = async (
   input: VoiceCallerMemorySummarizerInput,
 ): Promise<VoiceCallerMemorySnapshot> => {
+  if (input.options.synthetic !== true)
+    throw Error("Use managed summarization");
+  if (
+    input.options.previousSnapshot &&
+    buildVoiceCallerMemoryNamespace(input.identity) !==
+      buildVoiceCallerMemoryNamespace(input.options.previousSnapshot.identity)
+  )
+    throw Error("Caller mismatch");
   const transcriptBlock = buildTranscriptBlock(input.turns);
   const previousBlock = input.options.previousSnapshot
     ? `Previous snapshot:\n${JSON.stringify(input.options.previousSnapshot, null, 2)}\n\n`
@@ -171,6 +186,7 @@ export const summarizeVoiceCallerTranscript = async (
     identity: input.identity,
     lastSessionAt: Date.now(),
     openActions: coerceActions(record.openActions ?? record.open_actions),
-    summary: typeof record.summary === "string" ? record.summary : "",
+    summary:
+      typeof record.summary === "string" ? record.summary.slice(0, 240) : "",
   };
 };
