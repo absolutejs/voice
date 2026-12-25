@@ -96,7 +96,15 @@ export const hardenFetch = (
       return await oneAttempt(baseFetch, input, init, timeoutMs, 1);
     } catch (error) {
       // A real caller abort (turn ended) must NOT be retried.
-      if (init?.signal?.aborted) throw error;
+      if (
+        init?.signal?.aborted ||
+        !["GET", "HEAD"].includes(
+          (
+            init?.method ?? (input instanceof Request ? input.method : "GET")
+          ).toUpperCase(),
+        )
+      )
+        throw error;
       console.warn(
         `[voice] hardened fetch retrying on a fresh connection: ${
           error instanceof Error ? error.message : String(error)

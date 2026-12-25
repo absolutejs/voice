@@ -73,8 +73,10 @@ const DEFAULT_MAX_ENTRIES = 32;
  */
 export const createCachedTTS = (
   inner: TTSAdapter,
-  options: CachedTTSOptions,
+  options: CachedTTSOptions & { synthetic: true },
 ): TTSAdapter<TTSAdapterOpenOptions> => {
+  if (options?.synthetic !== true)
+    throw Error("Use managedVoiceRouting for live calls");
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const { store } = options;
   const cache = new Map<string, TTSAudioEvent[]>();

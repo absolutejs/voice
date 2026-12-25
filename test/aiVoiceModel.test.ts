@@ -52,7 +52,11 @@ describe("createAIVoiceModel", () => {
       { type: "done" },
     ]);
 
-    const model = createAIVoiceModel({ model: "test", provider });
+    const model = createAIVoiceModel({
+      synthetic: true,
+      model: "test",
+      provider,
+    });
     const output = await model.generate({
       agentId: "a",
       context: {},
@@ -73,7 +77,11 @@ describe("createAIVoiceModel", () => {
       { type: "done" },
     ]);
 
-    const model = createAIVoiceModel({ model: "test", provider });
+    const model = createAIVoiceModel({
+      synthetic: true,
+      model: "test",
+      provider,
+    });
     const output = await model.generate({
       agentId: "a",
       context: {},
@@ -102,6 +110,7 @@ describe("createAIVoiceModel", () => {
     const { captured, provider } = makeProvider([{ type: "done" }]);
 
     const model = createAIVoiceModel({
+      synthetic: true,
       model: "test",
       provider,
       systemPrompt: "you are friendly",
