@@ -2044,6 +2044,14 @@ export type VoiceServerMessage<TResult = unknown> =
   | VoiceServerConnectionMessage;
 
 export type VoiceConnectionOptions = {
+  synthetic?: true;
+  authorizeSocket?: (input: {
+    path: string;
+    attempt: number;
+    sessionId: string;
+    signal: AbortSignal;
+  }) => Promise<void>;
+
   browserMedia?: false | VoiceBrowserMediaReporterOptions;
   protocols?: string[];
   scenarioId?: string;

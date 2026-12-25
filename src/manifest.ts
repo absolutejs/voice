@@ -35,7 +35,7 @@ export const manifest = defineManifest<VoicePluginConfig, VoiceSessionStore>()({
       from: "@absolutejs/voice",
       title: "In memory (development only — calls are forgotten on restart)",
       wiring: {
-        code: "createVoiceMemoryStore()",
+        code: "createVoiceMemoryStore({synthetic:true})",
         imports: [
           { from: "@absolutejs/voice", names: ["createVoiceMemoryStore"] },
         ],
@@ -107,7 +107,7 @@ export const manifest = defineManifest<VoicePluginConfig, VoiceSessionStore>()({
       }),
       title: "Postgres",
       wiring: {
-        code: 'createVoicePostgresSessionStore({ connectionString: ${env.DATABASE_URL} ?? "", ...${settings} })',
+        code: 'createVoicePostgresSessionStore({synthetic:true, connectionString: ${env.DATABASE_URL} ?? "", ...${settings} })',
         imports: [
           {
             from: "@absolutejs/voice",

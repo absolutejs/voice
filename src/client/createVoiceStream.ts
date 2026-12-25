@@ -9,7 +9,7 @@ export const createVoiceStream = <TResult = unknown>(
   options: VoiceConnectionOptions = {},
 ): VoiceStream<TResult> => {
   const connection = createVoiceConnection(path, options);
-  const store = createVoiceStreamStore<TResult>();
+  let store = createVoiceStreamStore<TResult>();
   const browserMediaReporter =
     options.browserMedia && typeof window !== "undefined"
       ? createVoiceBrowserMediaReporter({
@@ -68,6 +68,13 @@ export const createVoiceStream = <TResult = unknown>(
   const unsubscribeConnection = connection.subscribe((message) => {
     const action = serverMessageToAction<TResult>(message as never);
     if (action) {
+      if (
+        options.synthetic !== true &&
+        ((action.type === "error" && action.recoverable === false) ||
+          (action.type === "connection" &&
+            action.reconnect.status === "reconnecting"))
+      )
+        store = createVoiceStreamStore<TResult>();
       store.dispatch(action);
       if (message.type === "connection") {
         reportReconnect();
@@ -98,6 +105,7 @@ export const createVoiceStream = <TResult = unknown>(
       unsubscribeConnection();
       browserMediaReporter?.close();
       connection.close(reason);
+      if (options.synthetic !== true) store = createVoiceStreamStore<TResult>();
       store.dispatch({ type: "disconnected" });
       notify();
     },
@@ -106,6 +114,7 @@ export const createVoiceStream = <TResult = unknown>(
       unsubscribeConnection();
       browserMediaReporter?.close();
       connection.disconnect();
+      if (options.synthetic !== true) store = createVoiceStreamStore<TResult>();
       store.dispatch({ type: "disconnected" });
       notify();
     },

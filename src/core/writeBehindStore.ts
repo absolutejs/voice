@@ -59,9 +59,12 @@ export type VoiceWriteBehindStoreOptions<
 export const createVoiceWriteBehindStore = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
 >(
-  options: VoiceWriteBehindStoreOptions<TSession>,
+  options: VoiceWriteBehindStoreOptions<TSession> & { synthetic: true },
 ): VoiceWriteBehindStore<TSession> => {
-  const memory = options.memory ?? createVoiceMemoryStore<TSession>();
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+
+  const memory =
+    options.memory ?? createVoiceMemoryStore<TSession>({ synthetic: true });
   const { persistent } = options;
   const flushDebounceMs = options.flushDebounceMs ?? DEFAULT_FLUSH_DEBOUNCE_MS;
   const logger = options.logger;

@@ -1721,7 +1721,16 @@ export {
   withVoiceIntegrationEventId,
   withVoiceOpsTaskId,
 } from "./core/ops";
-export { createVoiceSession } from "./core/session";
+export { createVoiceSession } from "./core/fixtureSession";
+export {
+  managedBrowserVoice,
+  browserVoiceDDL,
+  postgresBrowserVoiceLedger,
+  type ManagedBrowserVoice,
+  type BrowserVoiceHost,
+  type BrowserVoiceScope,
+  type BrowserVoiceLedger,
+} from "./core/browser";
 export { createVoiceScribe } from "./core/scribe";
 export type {
   VoiceScribeSession,

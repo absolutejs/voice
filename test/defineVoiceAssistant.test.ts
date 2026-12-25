@@ -51,7 +51,7 @@ describe("defineVoiceAssistant", () => {
       context: {},
       id: "session-1",
       socket,
-      store: createVoiceMemoryStore(),
+      store: createVoiceMemoryStore({ synthetic: true }),
     });
     expect(sessionOptions.id).toBe("session-1");
     expect(sessionOptions.callSilenceTimeoutMs).toBe(30_000);
@@ -74,7 +74,7 @@ describe("defineVoiceAssistant", () => {
       id: "session-1",
       sessionMetadata: { tier: "platinum" },
       socket,
-      store: createVoiceMemoryStore(),
+      store: createVoiceMemoryStore({ synthetic: true }),
     });
     expect(sessionOptions.sessionMetadata).toEqual({
       source: "voice",

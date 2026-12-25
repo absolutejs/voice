@@ -1,0 +1,1211 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { SQL, TransactionSQL } from "bun";
+import { Elysia } from "elysia";
+import { websocket } from "elysia/websocket";
+import { inboundPostgresBudget } from "../telephony/carrierOps";
+import { createVoiceSession as runtime } from "./session";
+import { createVoiceSessionRecord } from "./store";
+import { resolveTurnDetectionConfig } from "./turnProfiles";
+import type {
+  VoiceSocket,
+  VoiceSessionStore,
+  VoiceSessionRecord,
+  VoiceTurnRecord,
+  VoiceRouteResult,
+  STTAdapter,
+  TTSAdapter,
+} from "./types";
+
+export type BrowserVoiceScope = {
+  tenant: string;
+  account: string;
+  actor: string;
+  device: string;
+  revision: string;
+  session: string;
+};
+type Mode = "speaker" | "audio" | "transcript" | "control";
+type Grant = {
+  scope: BrowserVoiceScope;
+  token: string;
+  expires: number;
+  until: number;
+  mode: Mode;
+  generation: number;
+};
+type Cost =
+  | { kind: "local"; maximumMicros: 0 }
+  | {
+      kind: "paid";
+      budget: string;
+      period: string;
+      maximumMicros: number;
+      enforced: true;
+    };
+type Binding = {
+  owner: BrowserVoiceScope;
+  cost: Cost;
+  deadline: number;
+  reservation: string;
+};
+type Review = {
+  operator: string;
+  evidence: string;
+  reason: string;
+  stopped: true;
+};
+type Receipt = {
+  key: string;
+  digest: string;
+  kind: "turn" | "pause" | "resume" | "end";
+  status: "started" | "confirmed" | "excluded";
+  evidence?: string;
+  result?: VoiceRouteResult;
+  turn?: VoiceTurnRecord;
+  review?: Review;
+};
+type Row = {
+  legacyOwner?: BrowserVoiceScope;
+  binding?: Binding;
+  legacy?: Review;
+  blocked?: true;
+  grants: Grant[];
+  generation: number;
+  active?: { id: string; heartbeat: number };
+  held?: boolean;
+  ended?: boolean;
+  final?: { actualMicros: number; evidence: string };
+  snapshot?: VoiceSessionRecord;
+  receipts: Receipt[];
+  reviews: Review[];
+};
+export interface BrowserVoiceLedger<T> {
+  transaction<R>(
+    key: string,
+    fn: (tx: T, row: Row | undefined, save: (next: Row) => void) => Promise<R>,
+  ): Promise<R>;
+  budget(tx: T): ReturnType<typeof inboundPostgresBudget>;
+}
+export const browserVoiceDDL =
+  "CREATE TABLE IF NOT EXISTS browser_voice_v1(session_hash text PRIMARY KEY,revision bigint NOT NULL DEFAULT 0,box text)";
+const hash = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+function check(value: unknown): asserts value {
+  if (!value) throw Error("Browser Voice denied or held");
+}
+const id = (v: unknown): v is string =>
+  typeof v === "string" && /^[A-Za-z0-9_.:@-]{1,192}$/.test(v);
+const copy = <V>(v: V): V => structuredClone(v);
+function identity(s: BrowserVoiceScope) {
+  const { tenant, account, actor, device, revision, session } = s;
+  check([tenant, account, actor, device, revision, session].every(id));
+  return { tenant, account, actor, device, revision, session };
+}
+const same = (a: BrowserVoiceScope, b: BrowserVoiceScope) =>
+  hash(identity(a)) === hash(identity(b));
+const slot = (s: BrowserVoiceScope) => hash(["browser", s.tenant, s.session]);
+const initial = (): Row => ({
+  grants: [],
+  generation: 0,
+  receipts: [],
+  reviews: [],
+});
+const token = () => randomBytes(32).toString("hex");
+async function bound<T>(p: Promise<T>, ms = 3000) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Voice timeout")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+export function postgresBrowserVoiceLedger(
+  db: SQL,
+  codec: {
+    seal(context: string, text: string): Promise<string>;
+    open(context: string, box: string): Promise<string>;
+  },
+  schema = "billing_provider",
+): BrowserVoiceLedger<TransactionSQL> {
+  return {
+    budget: (tx) => inboundPostgresBudget(tx, schema),
+    async transaction<R>(
+      key: string,
+      fn: (
+        tx: TransactionSQL,
+        row: Row | undefined,
+        save: (next: Row) => void,
+      ) => Promise<R>,
+    ) {
+      return (await db.begin(async (tx) => {
+        await tx`INSERT INTO browser_voice_v1(session_hash) VALUES (${key}) ON CONFLICT DO NOTHING`;
+        const [r] =
+          await tx`SELECT revision::text,box FROM browser_voice_v1 WHERE session_hash=${key} FOR UPDATE`;
+        const n = BigInt(r.revision);
+        check(n === 0n ? r.box === null : !!r.box);
+        const row: Row | undefined =
+          n === 0n
+            ? undefined
+            : JSON.parse(await codec.open(key + "/" + n, r.box));
+        if (n)
+          check(
+            row &&
+              Array.isArray(row.grants) &&
+              Array.isArray(row.receipts) &&
+              Number.isSafeInteger(row.generation),
+          );
+        let next: Row | undefined;
+        const result = await fn(tx, row, (v) => {
+          next = v;
+        });
+        if (next) {
+          const text = JSON.stringify(next),
+            ctx = key + "/" + (n + 1n);
+          check(Buffer.byteLength(text) <= 8388608);
+          const box = await codec.seal(ctx, text);
+          check(box && box !== text && (await codec.open(ctx, box)) === text);
+          await tx`UPDATE browser_voice_v1 SET revision=revision+1,box=${box} WHERE session_hash=${key}`;
+        }
+        return result;
+      })) as R;
+    },
+  };
+}
+type Phase =
+  | "issue"
+  | "connect"
+  | "heartbeat"
+  | "input"
+  | "output"
+  | "provider"
+  | "turn"
+  | "control"
+  | "review"
+  | "close"
+  | "inspect"
+  | "settle"
+  | "adopt";
+export type BrowserVoiceHost<T> = {
+  origin: string;
+  path: string;
+  ledger: BrowserVoiceLedger<T>;
+  identify(
+    headers: Headers,
+    session: string,
+    mode: Mode,
+  ): Promise<BrowserVoiceScope>;
+  authorize(
+    tx: T,
+    who: BrowserVoiceScope,
+    phase: Phase,
+    detail: { mode: Mode; binding?: Binding; operation?: unknown },
+  ): Promise<boolean>;
+  approve(
+    tx: T,
+    scope: BrowserVoiceScope,
+  ): Promise<{ deadline: number; cost: Cost }>;
+  live(binding: Binding, scope: BrowserVoiceScope, mode: Mode): boolean;
+  providers(
+    binding: Binding,
+    signal: AbortSignal,
+  ): Promise<{ stt: STTAdapter; tts?: TTSAdapter }>;
+  turnKey(tx: T, binding: Binding, turn: VoiceTurnRecord): Promise<string>;
+  turn(
+    binding: Binding,
+    turn: VoiceTurnRecord,
+    key: string,
+    signal: AbortSignal,
+  ): Promise<{ result: VoiceRouteResult; evidence: string }>;
+  verify(tx: T, binding: Binding, receipt: Receipt): Promise<boolean>;
+  stopped(tx: T, binding: Binding, connection: string): Promise<boolean>;
+  statement(
+    binding: Binding,
+  ): Promise<{
+    reservation: string;
+    actualMicros: number;
+    allCharges: true;
+    final: true;
+    evidence: string;
+  }>;
+  review(
+    tx: T,
+    scope: BrowserVoiceScope,
+    detail: unknown,
+    proof: Review,
+  ): Promise<boolean>;
+};
+function request(b: Binding) {
+  const c = b.cost;
+  check(c.kind === "paid");
+  return {
+    id: b.reservation,
+    requestDigest: b.reservation,
+    scope: c.budget,
+    period: c.period,
+    maximumMicros: c.maximumMicros,
+  };
+}
+const brand = new WeakSet<object>();
+export type ManagedBrowserVoice = ReturnType<typeof managedBrowserVoice>;
+export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
+  const h = { ...input },
+    url = new URL(h.origin);
+  check(
+    url.protocol === "https:" &&
+      url.origin === h.origin &&
+      !h.path.includes("//") &&
+      /^\/[\w/-]+$/.test(h.path) &&
+      !h.path.endsWith("/"),
+  );
+  const active = new Map<
+    string,
+    {
+      connection: string;
+      stop: (end: boolean) => Promise<void>;
+      control: (action: "pause" | "resume" | "end") => Promise<void>;
+    }
+  >();
+  const observers = new Map<
+    string,
+    Set<{
+      mode: Mode;
+      send: (data: string | Uint8Array | ArrayBuffer) => Promise<void>;
+      close: () => void;
+    }>
+  >();
+  async function tx<R>(
+    scope: BrowserVoiceScope,
+    fn: (t: T, r: Row, save: () => void) => Promise<R>,
+    create = false,
+  ) {
+    return h.ledger.transaction(slot(scope), async (t, old, save) => {
+      check(create || old);
+      const r = old ?? initial();
+      return copy(await fn(t, r, () => save(r)));
+    });
+  }
+  async function allow(
+    t: T,
+    r: Row,
+    who: BrowserVoiceScope,
+    mode: Mode,
+    phase: Phase,
+    operation?: unknown,
+  ) {
+    check(
+      (await h.authorize(
+        t,
+        copy(who),
+        phase,
+        copy({ mode, binding: r.binding, operation }),
+      )) === true,
+    );
+  }
+  async function review(
+    t: T,
+    who: BrowserVoiceScope,
+    detail: unknown,
+    p: Review,
+  ) {
+    check(
+      p.stopped === true &&
+        [p.operator, p.evidence].every(id) &&
+        typeof p.reason === "string" &&
+        p.reason.trim().length > 0 &&
+        p.reason.length <= 256 &&
+        (await h.review(t, copy(who), copy(detail), copy(p))) === true,
+    );
+  }
+  function validate(headers: Headers, session: string, mode: Mode) {
+    check(
+      headers.get("origin") === h.origin &&
+        id(session) &&
+        ["speaker", "audio", "transcript", "control"].includes(mode),
+    );
+  }
+  const cookie = (session: string, mode: Mode) =>
+    "__Host-voice-" + hash([h.path, session, mode]).slice(0, 32);
+  async function identify(headers: Headers, session: string, mode: Mode) {
+    validate(headers, session, mode);
+    const who = identity(
+      await bound(h.identify(new Headers(headers), session, mode)),
+    );
+    check(who.session === session);
+    return who;
+  }
+  function usable(r: Row) {
+    check(
+      !r.blocked &&
+        !r.held &&
+        !r.ended &&
+        !r.final &&
+        !r.receipts.some((x) => x.status === "started") &&
+        (!r.binding || Date.now() < r.binding.deadline),
+    );
+  }
+  async function issue(req: Request, session: string, mode: Mode = "speaker") {
+    check(req.method === "POST");
+    const who = await identify(req.headers, session, mode),
+      secret = token();
+    await tx(
+      who,
+      async (t, r, save) => {
+        usable(r);
+        if (mode === "speaker")
+          check(
+            (!r.legacyOwner || same(r.legacyOwner, who)) &&
+              !r.active &&
+              (!r.binding || same(r.binding.owner, who)),
+          );
+        else
+          check(
+            r.active && r.binding && who.account === r.binding.owner.account,
+          );
+        await allow(t, r, who, mode, "issue");
+        const now = Date.now();
+        r.grants = r.grants.filter((x) => x.expires > now);
+        check(r.grants.length < 64);
+        r.grants.push({
+          scope: who,
+          mode,
+          token: hash(secret),
+          generation: r.generation,
+          expires: now + 30000,
+          until: Math.min(now + 300000, r.binding?.deadline ?? Infinity),
+        });
+        save();
+      },
+      mode === "speaker",
+    );
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "cache-control": "no-store",
+        "set-cookie":
+          cookie(session, mode) +
+          "=" +
+          secret +
+          "; Path=/; Max-Age=30; HttpOnly; Secure; SameSite=Strict",
+      },
+    });
+  }
+  async function claim(
+    headers: Headers,
+    session: string,
+    mode: Mode,
+    signal: AbortSignal,
+  ) {
+    const who = await identify(headers, session, mode);
+    const tokens = (headers.get("cookie") ?? "")
+      .split(";")
+      .map((v) => v.trim())
+      .filter((v) => v.startsWith(cookie(session, mode) + "="));
+    check(tokens.length === 1);
+    const fingerprint = hash(tokens[0]!.split("=").slice(1).join("="));
+    return tx(who, async (t, r, save) => {
+      usable(r);
+      const grant = r.grants.find(
+        (x) =>
+          x.token === fingerprint &&
+          x.mode === mode &&
+          same(x.scope, who) &&
+          x.generation === r.generation,
+      );
+      check(grant && grant.expires > Date.now());
+      await allow(t, r, who, mode, "connect");
+      if (mode === "speaker") {
+        check(!r.active);
+        if (!r.binding) {
+          const { cost, deadline } = copy(await h.approve(t, copy(who)));
+          check(
+            Number.isSafeInteger(deadline) &&
+              deadline > Date.now() &&
+              deadline <= Date.now() + 3600000,
+          );
+          check(
+            cost.kind === "local"
+              ? cost.maximumMicros === 0
+              : cost.kind === "paid" &&
+                  cost.enforced === true &&
+                  Number.isSafeInteger(cost.maximumMicros) &&
+                  cost.maximumMicros > 0 &&
+                  id(cost.budget) &&
+                  id(cost.period),
+          );
+          const reservation = hash([who, cost, deadline, grant.token]);
+          r.binding = { owner: who, cost, deadline, reservation };
+          if (cost.kind === "paid")
+            check(
+              (await h.ledger.budget(t).reserve(request(r.binding))) === true,
+            );
+        }
+        check(same(who, r.binding.owner));
+        r.active = { id: token(), heartbeat: Date.now() };
+        r.generation++;
+        r.grants = [];
+      } else {
+        check(r.active && r.binding && r.binding.owner.account === who.account);
+        r.grants = r.grants.filter((x) => x !== grant);
+      }
+      const b = r.binding;
+      check(
+        b &&
+          r.active &&
+          Date.now() < grant.expires &&
+          Date.now() < b.deadline &&
+          h.live(copy(b), copy(who), mode) === true &&
+          !signal.aborted,
+      );
+      save();
+      return {
+        who,
+        b,
+        connection: r.active.id,
+        until: mode === "speaker" ? b.deadline : grant.until,
+      };
+    });
+  }
+  function open(
+    headers: Headers,
+    session: string,
+    socket: VoiceSocket,
+    mode: Mode = "speaker",
+  ) {
+    const controller = new AbortController(),
+      signal = controller.signal;
+    let admitted: Awaited<ReturnType<typeof claim>> | undefined,
+      handle: ReturnType<typeof runtime> | undefined;
+    let stopped: Promise<void> | undefined,
+      last = Date.now(),
+      pending = 0,
+      checking = false,
+      terminal = false;
+    const timer = setInterval(() => {
+      if (!admitted || checking) return;
+      checking = true;
+      void bound(guard("heartbeat"), 2000)
+        .catch(() => stop(true))
+        .finally(() => {
+          checking = false;
+        });
+    }, 1000);
+    let deadline = setTimeout(() => void stop(false), 5000);
+    function sync() {
+      check(
+        admitted &&
+          !signal.aborted &&
+          Date.now() < admitted.until &&
+          Date.now() - last < 65000 &&
+          h.live(copy(admitted.b), copy(admitted.who), mode) === true,
+      );
+      return admitted;
+    }
+    async function guard(phase: Phase, operation?: unknown) {
+      const { who, connection, b } = sync();
+      await tx(who, async (t, r, save) => {
+        check(
+          !r.held &&
+            !r.ended &&
+            r.active?.id === connection &&
+            r.binding?.reservation === b.reservation &&
+            Date.now() - r.active.heartbeat < 65000,
+        );
+        await allow(t, r, who, mode, phase, operation);
+        if (b.cost.kind === "paid")
+          check((await h.ledger.budget(t).held(request(b))) === true);
+        if (mode === "speaker" && phase === "input") {
+          r.active.heartbeat = Date.now();
+          save();
+        }
+      });
+      sync();
+    }
+    const observer = {
+      mode,
+      close: () => void stop(false),
+      async send(data: string | Uint8Array | ArrayBuffer) {
+        try {
+          await guard("output");
+          sync();
+          await socket.send(copy(data));
+        } catch {
+          void stop(false);
+        }
+      },
+    };
+    function broadcast(channel: Mode, data: string | Uint8Array | ArrayBuffer) {
+      for (const o of observers.get(slot(sync().who)) ?? [])
+        if (o.mode === channel) void o.send(data);
+    }
+    function stop(end: boolean) {
+      if (stopped) return stopped;
+      terminal ||= end;
+      stopped = Promise.resolve()
+        .then(async () => {
+          const a = admitted;
+          if (!a) return;
+          const { who, connection, b } = a,
+            k = slot(who);
+          if (mode !== "speaker") {
+            observers.get(k)?.delete(observer);
+            return;
+          }
+          if (active.get(k)?.connection === connection) {
+            active.delete(k);
+            for (const o of observers.get(k) ?? []) o.close();
+            observers.delete(k);
+          }
+          let clean = false;
+          try {
+            if (handle)
+              await bound(
+                handle.disconnect({
+                  type: "close",
+                  recoverable: !terminal,
+                  reason: "closed",
+                  code: 1000,
+                }),
+              );
+            clean = true;
+          } catch {}
+          await tx(who, async (t, r, save) => {
+            if (r.active?.id !== connection) return;
+            await allow(t, r, who, mode, "close", { connection });
+            const verified =
+              clean && (await h.stopped(t, copy(b), connection)) === true;
+            if (verified) delete r.active;
+            r.held =
+              !verified || r.receipts.some((x) => x.status === "started");
+            r.ended = !!r.ended || terminal || Date.now() >= b.deadline;
+            r.grants = [];
+            save();
+          });
+        })
+        .catch(() => {});
+      controller.abort();
+      clearTimeout(deadline);
+      clearInterval(timer);
+      try {
+        void Promise.resolve(
+          socket.close(end ? 4403 : 1000, "Voice closed"),
+        ).catch(() => {});
+      } catch {}
+      return stopped;
+    }
+    const output: VoiceSocket = {
+      close() {
+        void stop(true);
+      },
+      async send(data) {
+        try {
+          await guard("output");
+          sync();
+          if (typeof data === "string") {
+            const msg = JSON.parse(data);
+            if (msg.type === "error") {
+              void stop(true);
+              return;
+            }
+            if (msg.type === "session" || msg.type === "replay")
+              msg.sessionId = session;
+            if (msg.type === "replay") msg.partial = "";
+            if (msg.type === "audio") broadcast("audio", data);
+            if (msg.type === "final" || msg.type === "assistant")
+              broadcast(
+                "transcript",
+                JSON.stringify({
+                  type: msg.type,
+                  text: msg.text ?? msg.transcript?.text,
+                }),
+              );
+            data = JSON.stringify(msg);
+          }
+          sync();
+          await socket.send(data);
+        } catch {
+          void stop(true);
+        }
+      },
+    };
+    async function complete(
+      key: string,
+      result: VoiceRouteResult,
+      evidence: string,
+    ) {
+      const { who, b, connection } = sync();
+      await tx(who, async (t, r, save) => {
+        const rec = r.receipts.find((x) => x.key === key);
+        check(
+          r.active?.id === connection &&
+            rec?.status === "started" &&
+            id(evidence),
+        );
+        const verified = {
+          ...rec,
+          result: copy(result),
+          evidence,
+          status: "confirmed" as const,
+        };
+        check((await h.verify(t, copy(b), copy(verified))) === true);
+        if (rec.kind === "end") r.ended = true;
+        Object.assign(rec, verified);
+        save();
+      });
+    }
+    async function turn(turn: VoiceTurnRecord) {
+      try {
+        const { who, b, connection } = sync();
+        await guard("turn");
+        const intent = await tx(who, async (t, r, save) => {
+          check(r.active?.id === connection && !r.held);
+          const key = await h.turnKey(t, copy(b), copy(turn));
+          check(id(key));
+          const digest = hash([b.reservation, turn]),
+            prior = r.receipts.find((x) => x.key === key);
+          if (prior) {
+            check(
+              prior.digest === digest &&
+                prior.status === "confirmed" &&
+                prior.result,
+            );
+            return prior;
+          }
+          check(
+            !r.receipts.some(
+              (x) => x.status === "started" || x.turn?.id === turn.id,
+            ),
+          );
+          const rec: Receipt = {
+            key,
+            digest,
+            kind: "turn",
+            status: "started",
+            turn,
+          };
+          await allow(t, r, who, mode, "turn", rec);
+          sync();
+          r.receipts.push(rec);
+          save();
+          return rec;
+        });
+        await guard("turn", intent);
+        sync();
+        if (intent.result) return intent.result;
+        const response = copy(
+          await h.turn(copy(b), copy(turn), intent.key, signal),
+        );
+        check(
+          response.result &&
+            typeof response.result === "object" &&
+            !response.result.transfer,
+        );
+        await complete(intent.key, response.result, response.evidence);
+        await guard("output");
+        return response.result;
+      } catch {
+        void stop(false);
+        throw Error("Turn held for review");
+      }
+    }
+    async function control(kind: "pause" | "resume" | "end", key: string) {
+      const { who, connection, b } = sync();
+      check(mode === "control" && id(key));
+      await guard("control", { kind, key });
+      const start = await tx(who, async (t, r, save) => {
+        check(r.active?.id === connection && !r.held);
+        const digest = hash([who, connection, kind, key]),
+          old = r.receipts.find((x) => x.key === key);
+        if (old) {
+          check(old.status === "confirmed" && old.digest === digest);
+          return false;
+        }
+        const rec: Receipt = { key, kind, digest, status: "started" };
+        await allow(t, r, who, mode, "control", rec);
+        check(!r.receipts.some((x) => x.status === "started"));
+        sync();
+        r.receipts.push(rec);
+        save();
+        return true;
+      });
+      if (!start) return;
+      try {
+        await guard("control", { kind, key });
+        const target = active.get(slot(who));
+        check(target?.connection === connection);
+        sync();
+        await target.control(kind);
+        await complete(key, {}, key);
+        if (kind === "end") await target.stop(true);
+      } catch {
+        const target = active.get(slot(b.owner));
+        if (target?.connection === connection) await target.stop(false);
+        throw Error("Control held");
+      }
+    }
+    function adapter<A extends STTAdapter | TTSAdapter>(source: A): A {
+      return {
+        ...source,
+        open: async (options: never) => {
+          await guard("provider");
+          sync();
+          const instance = await source.open(options);
+          if (signal.aborted) {
+            await instance.close();
+            throw Error("Closed");
+          }
+          return new Proxy(instance, {
+            get(target, key) {
+              const v = Reflect.get(target, key);
+              if (typeof v !== "function") return v;
+              if (key === "close" || key === "cancel" || key === "on")
+                return v.bind(target);
+              return async (...args: unknown[]) => {
+                try {
+                  await guard("provider");
+                  sync();
+                  return await v.apply(target, args);
+                } catch {
+                  void stop(false);
+                  throw Error("Provider held");
+                }
+              };
+            },
+          });
+        },
+      } as A;
+    }
+    async function start() {
+      const a = await claim(new Headers(headers), session, mode, signal);
+      admitted = a;
+      const { who, b, connection } = a,
+        k = slot(who);
+      if (signal.aborted) return;
+      clearTimeout(deadline);
+      deadline = setTimeout(
+        () => void stop(true),
+        Math.max(0, a.until - Date.now()),
+      );
+      await guard("connect");
+      if (mode !== "speaker") {
+        check(active.get(k)?.connection === connection);
+        const set = observers.get(k) ?? new Set<typeof observer>();
+        set.add(observer);
+        observers.set(k, set);
+        return;
+      }
+      active.set(k, {
+        connection,
+        stop,
+        async control(action) {
+          await guard("control", action);
+          check(handle);
+          if (action === "end") {
+            terminal = true;
+            return;
+          }
+          await handle[action]();
+        },
+      });
+      const store: VoiceSessionStore = {
+        async get(key) {
+          check(key === session);
+          return tx(who, async (t, r) => {
+            check(r.active?.id === connection);
+            await allow(t, r, who, mode, "inspect");
+            return r.snapshot;
+          });
+        },
+        async getOrCreate(key) {
+          return (await store.get(key)) ?? createVoiceSessionRecord(key);
+        },
+        async set(key, snapshot) {
+          check(key === session && snapshot.id === key);
+          if (signal.aborted) return;
+          const value = copy(snapshot);
+          await tx(who, async (t, r, save) => {
+            check(r.active?.id === connection && !r.held);
+            await allow(t, r, who, mode, "input");
+            if (signal.aborted) return;
+            value.currentTurn = createVoiceSessionRecord(key).currentTurn;
+            value.turns = value.turns.filter((x) =>
+              r.receipts.some(
+                (y) => y.status === "confirmed" && y.turn?.id === x.id,
+              ),
+            );
+            value.transcripts = value.turns.flatMap((x) => x.transcripts);
+            r.snapshot = value;
+            save();
+          });
+        },
+        async list() {
+          throw Error("Denied");
+        },
+        async remove() {
+          throw Error("Denied");
+        },
+      };
+      const local = new Map<string, VoiceSessionRecord>();
+      const working: VoiceSessionStore = {
+        ...store,
+        async get(key) {
+          return copy(local.get(key) ?? (await store.get(key)));
+        },
+        async getOrCreate(key) {
+          return (await working.get(key)) ?? createVoiceSessionRecord(key);
+        },
+        async set(key, v) {
+          local.set(key, copy(v));
+          await store.set(key, v);
+        },
+      };
+      await guard("provider");
+      const providers = await h.providers(copy(b), signal);
+      await guard("provider");
+      sync();
+      handle = runtime({
+        id: session,
+        context: who,
+        socket: output,
+        store: working,
+        stt: adapter(providers.stt),
+        tts: providers.tts ? adapter(providers.tts) : undefined,
+        sttLifecycle: "continuous",
+        turnDetection: resolveTurnDetectionConfig({}),
+        reconnect: {
+          strategy: "resume-last-turn",
+          maxAttempts: 10,
+          timeout: 60000,
+        },
+        route: {
+          onTurn: (args) => turn(copy(args.turn)),
+          onComplete: async () => {
+            terminal = true;
+          },
+        },
+      });
+      await handle.connect(output);
+      sync();
+    }
+    const ready = bound(start(), 10000).catch(() => {
+      void stop(true);
+      throw Error("Voice admission failed");
+    });
+    void ready.catch(() => {});
+    let queue = ready;
+    return {
+      ready,
+      close: () => stop(false),
+      async receive(raw: unknown) {
+        try {
+          check(!signal.aborted && pending < 16);
+          const binary = raw instanceof ArrayBuffer || ArrayBuffer.isView(raw);
+          if (binary) check(raw.byteLength <= 65536);
+          const data = binary
+            ? copy(raw)
+            : typeof raw === "string"
+              ? raw
+              : JSON.stringify(raw);
+          check(
+            typeof data === "string"
+              ? Buffer.byteLength(data) <= 2048
+              : data.byteLength > 0 && data.byteLength <= 65536,
+          );
+          pending++;
+          queue = queue
+            .then(async () => {
+              await guard("input");
+              last = Date.now();
+              if (typeof data === "string") {
+                const msg = JSON.parse(data);
+                if (msg.type === "ping") {
+                  await socket.send('{"type":"pong"}');
+                  return;
+                }
+                if (
+                  mode === "control" &&
+                  ["pause", "resume", "end"].includes(msg.type)
+                )
+                  return control(msg.type, msg.requestId);
+                check(mode === "speaker" && handle);
+                if (msg.type === "end_turn") return handle.commitTurn("manual");
+                if (msg.type === "close") {
+                  void stop(true);
+                  return;
+                }
+                check(
+                  msg.type === "start" &&
+                    (!msg.sessionId || msg.sessionId === session) &&
+                    !msg.scenarioId,
+                );
+                return;
+              }
+              check(mode === "speaker" && handle);
+              broadcast(
+                "audio",
+                data instanceof ArrayBuffer
+                  ? data
+                  : new Uint8Array(
+                      data.buffer,
+                      data.byteOffset,
+                      data.byteLength,
+                    ),
+              );
+              await handle.receiveAudio(data);
+            })
+            .finally(() => {
+              pending--;
+            });
+          await queue;
+        } catch {
+          await stop(true);
+        }
+      },
+    };
+  }
+  async function inspect(scope: BrowserVoiceScope) {
+    const who = identity(scope);
+    return tx(who, async (t, r) => {
+      await allow(t, r, who, "speaker", "inspect");
+      return {
+        digest: hash(r),
+        generation: r.generation,
+        active: r.active,
+        held: r.held,
+        ended: r.ended,
+        deadline: r.binding?.deadline,
+        final: r.final,
+        unresolved: r.receipts
+          .filter((x) => x.status === "started")
+          .map(({ key, digest, kind }) => ({ key, digest, kind })),
+      };
+    });
+  }
+  async function recover(
+    scope: BrowserVoiceScope,
+    expected: string,
+    proof: Review,
+    decisions: {
+      key: string;
+      digest: string;
+      result?: VoiceRouteResult;
+      evidence: string;
+      noEffect: boolean;
+    }[],
+  ) {
+    const who = identity(scope),
+      p = copy(proof),
+      items = copy(decisions);
+    await tx(who, async (t, r, save) => {
+      check(
+        r.binding && !r.final && hash(r) === expected && !active.has(slot(who)),
+      );
+      await allow(t, r, who, "speaker", "review");
+      await review(t, who, { expected, items }, p);
+      if (r.active)
+        check((await h.stopped(t, copy(r.binding), r.active.id)) === true);
+      const pending = r.receipts.filter((x) => x.status === "started");
+      check(items.length === pending.length);
+      for (const rec of pending) {
+        const item = items.find(
+          (x) => x.key === rec.key && x.digest === rec.digest,
+        );
+        check(
+          item &&
+            id(item.evidence) &&
+            typeof item.noEffect === "boolean" &&
+            (item.noEffect ? item.result === undefined : !!item.result),
+        );
+        Object.assign(rec, {
+          status: item.noEffect ? "excluded" : "confirmed",
+          result: item.result,
+          evidence: item.evidence,
+          review: p,
+        });
+        check((await h.verify(t, copy(r.binding), copy(rec))) === true);
+      }
+      delete r.active;
+      r.held = false;
+      r.grants = [];
+      r.reviews.push(p);
+      save();
+    });
+  }
+  async function settle(scope: BrowserVoiceScope) {
+    const who = identity(scope);
+    const b = await tx(who, async (t, r, save) => {
+      await allow(t, r, who, "speaker", "settle");
+      check(
+        r.binding &&
+          !r.active &&
+          !r.held &&
+          !r.final &&
+          !r.receipts.some((x) => x.status === "started"),
+      );
+      r.ended = true;
+      r.grants = [];
+      save();
+      return r.binding;
+    });
+    const f = copy(await h.statement(copy(b)));
+    check(
+      f.reservation === b.reservation &&
+        f.allCharges === true &&
+        f.final === true &&
+        id(f.evidence) &&
+        Number.isSafeInteger(f.actualMicros) &&
+        f.actualMicros >= 0 &&
+        (b.cost.kind === "paid" || f.actualMicros === 0),
+    );
+    await tx(who, async (t, r, save) => {
+      await allow(t, r, who, "speaker", "settle", f);
+      check(
+        r.ended &&
+          !r.final &&
+          !r.active &&
+          r.binding?.reservation === b.reservation,
+      );
+      if (b.cost.kind === "paid")
+        await h.ledger
+          .budget(t)
+          .settle(request(b), "fulfilled", f.actualMicros);
+      r.final = { actualMicros: f.actualMicros, evidence: f.evidence };
+      save();
+    });
+  }
+  async function adopt(
+    scope: BrowserVoiceScope,
+    legacy: VoiceSessionRecord | null,
+    fences: string[],
+    proof: Review,
+  ) {
+    const who = identity(scope),
+      snapshot = copy(legacy),
+      p = copy(proof),
+      keys = copy(fences);
+    check(keys.every(id) && keys.length === new Set(keys).size);
+    await h.ledger.transaction(slot(who), async (t, old, save) => {
+      check(!old);
+      const r = initial();
+      await allow(t, r, who, "speaker", "adopt");
+      await review(t, who, { snapshot, keys }, p);
+      r.legacy = p;
+      r.legacyOwner = who;
+      if (!snapshot) r.blocked = true;
+      else {
+        check(
+          snapshot.id === who.session &&
+            snapshot.turns.length === keys.length &&
+            snapshot.turns.every((x) => id(x.id)),
+        );
+        const v = createVoiceSessionRecord(who.session);
+        v.turns = snapshot.turns;
+        v.transcripts = v.turns.flatMap((x) => x.transcripts);
+        v.committedTurnIds = v.turns.map((x) => x.id);
+        v.status = "reconnecting";
+        r.snapshot = v;
+        r.receipts = keys.map((key, i) => ({
+          key,
+          kind: "turn",
+          digest: hash(v.turns[i]),
+          status: "confirmed",
+          turn: v.turns[i],
+          review: p,
+        }));
+      }
+      save(r);
+    });
+  }
+  function routes(monitor = false) {
+    const connections = new WeakMap<object, ReturnType<typeof open>>();
+    const key = (ws: object) =>
+      "raw" in ws && ws.raw && typeof ws.raw === "object" ? ws.raw : ws;
+    const path = h.path + (monitor ? "/monitor" : "");
+    function params(req: Request) {
+      const u = new URL(req.url),
+        mode = (monitor ? u.searchParams.get("mode") : "speaker") as Mode;
+      check(
+        mode &&
+          (!monitor || mode !== "speaker") &&
+          [...u.searchParams.keys()].every(
+            (k) => k === "sessionId" || (monitor && k === "mode"),
+          ) &&
+          u.searchParams.getAll("sessionId").length === 1 &&
+          u.searchParams.getAll("mode").length <= 1,
+      );
+      return { session: u.searchParams.get("sessionId")!, mode };
+    }
+    return new Elysia()
+      .post(path + "/grant", { parse: "none" }, async ({ request }) => {
+        try {
+          const { session, mode } = params(request);
+          return await issue(request, session, mode);
+        } catch {
+          return new Response(null, { status: 403 });
+        }
+      })
+      .use(websocket())
+      .ws(path, {
+        open(ws) {
+          try {
+            const req = ws.request;
+            const { session, mode } = params(req);
+            connections.set(
+              key(ws),
+              open(
+                req.headers,
+                session,
+                {
+                  send(data) {
+                    ws.send(data);
+                  },
+                  close(code, reason) {
+                    ws.close(code, reason);
+                  },
+                },
+                mode,
+              ),
+            );
+          } catch {
+            ws.close(4403, "Denied");
+          }
+        },
+        message(ws, data) {
+          void connections.get(key(ws))?.receive(data);
+        },
+        close(ws) {
+          void connections.get(key(ws))?.close();
+          connections.delete(key(ws));
+        },
+      });
+  }
+  const api = {
+    issue,
+    open,
+    inspect,
+    recover,
+    settle,
+    adopt,
+    routes,
+    async invalidate(scope: BrowserVoiceScope) {
+      const who = identity(scope);
+      await tx(who, async (t, r, save) => {
+        await allow(t, r, who, "speaker", "close");
+        r.ended = true;
+        r.grants = [];
+        save();
+      });
+      await active.get(slot(who))?.stop(true);
+    },
+  };
+  brand.add(api);
+  return Object.freeze(api);
+}
+export function browserRoutes(service: ManagedBrowserVoice, monitor = false) {
+  check(brand.has(service));
+  return service.routes(monitor);
+}

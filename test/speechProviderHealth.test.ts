@@ -138,6 +138,7 @@ describe("a session names its adapter", () => {
     });
     const socket: VoiceSocket = { close: async () => {}, send: async () => {} };
     const session = createVoiceSession({
+      synthetic: true,
       context: {},
       id: "session-provider-health",
       logger: {},
@@ -148,7 +149,7 @@ describe("a session names its adapter", () => {
       },
       route: { onComplete: async () => {}, onTurn: async () => {} },
       socket,
-      store: createVoiceMemoryStore(),
+      store: createVoiceMemoryStore({ synthetic: true }),
       stt: adapter,
       sttLifecycle: "continuous",
       turnDetection: {

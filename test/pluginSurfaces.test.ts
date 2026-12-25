@@ -14,6 +14,7 @@ const stubSession = {} as VoiceSessionStore;
 const buildApp = (enableQuality: boolean) => {
   const store = createVoiceMemoryTraceEventStore();
   return voice({
+    synthetic: true,
     onTurn: () => {},
     path: "/voice",
     session: stubSession,
@@ -38,6 +39,7 @@ describe("voice() surface mounting", () => {
   test("treats false as disabled", async () => {
     const store = createVoiceMemoryTraceEventStore();
     const app = voice({
+      synthetic: true,
       onTurn: () => {},
       path: "/voice",
       quality: false,

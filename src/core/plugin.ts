@@ -1,3 +1,4 @@
+import { browserRoutes, type ManagedBrowserVoice } from "./browser";
 import { resolveAudioConditioningConfig } from "./audioConditioning";
 import {
   recordVoiceFailure,
@@ -755,8 +756,14 @@ export const voice = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 >(
-  config: VoicePluginConfig<TContext, TSession, TResult>,
+  config:
+    | (VoicePluginConfig<TContext, TSession, TResult> & { synthetic: true })
+    | { browser: ManagedBrowserVoice },
 ) => {
+  if ("browser" in config) return browserRoutes(config.browser);
+  if (config.synthetic !== true)
+    throw Error("Managed browser authority required");
+
   if (!config.stt && !config.realtime) {
     throw new Error("voice requires either an stt or realtime adapter.");
   }
@@ -1275,7 +1282,12 @@ export const voice = <
       createVoiceIncidentTimelineRoutes,
     );
     app = mountSurface(app, config.liveLatency, createVoiceLiveLatencyRoutes);
-    app = mountSurface(app, config.liveMonitor, createVoiceLiveMonitorRoutes);
+    app = mountSurface(app, config.liveMonitor, (options) =>
+      createVoiceLiveMonitorRoutes({
+        ...(options as import("./monitor").VoiceLiveMonitorRoutesOptions),
+        synthetic: true,
+      }),
+    );
     app = mountSurface(app, config.liveOpsConsole, createVoiceLiveOpsRoutes);
     app = mountSurface(
       app,

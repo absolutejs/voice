@@ -114,17 +114,13 @@ afterEach(() => {
 
 test("createVoicePostgresSessionStore persists sessions across instances", async () => {
   const sql = createFakePostgresClient();
-  const firstStore = createVoicePostgresSessionStore({
-    sql,
-  });
+  const firstStore = createVoicePostgresSessionStore({ synthetic: true, sql });
 
   const session = await firstStore.getOrCreate("session-1");
   session.lastActivityAt = 1234;
   await firstStore.set("session-1", session);
 
-  const secondStore = createVoicePostgresSessionStore({
-    sql,
-  });
+  const secondStore = createVoicePostgresSessionStore({ synthetic: true, sql });
   const restored = await secondStore.get("session-1");
   const summaries = await secondStore.list();
 
@@ -336,6 +332,7 @@ test("createVoicePostgresCampaignStore persists campaign proof records across in
 test("createVoicePostgresRuntimeStorage exposes persistent sessions, reviews, campaigns, tasks, events, and external object maps", async () => {
   const sql = createFakePostgresClient();
   const runtimeStorage = createVoicePostgresRuntimeStorage({
+    synthetic: true,
     sql,
   });
 
@@ -426,6 +423,7 @@ test("createVoicePostgresRuntimeStorage exposes persistent sessions, reviews, ca
   );
 
   const secondRuntimeStorage = createVoicePostgresRuntimeStorage({
+    synthetic: true,
     sql,
   });
 
@@ -548,6 +546,7 @@ test("createVoicePostgresAuditEventStore persists and filters audit events", asy
 test("createVoicePostgresRuntimeStorage exposes persistent audit events", async () => {
   const sql = createFakePostgresClient();
   const firstStorage = createVoicePostgresRuntimeStorage({
+    synthetic: true,
     sql,
   });
   const event = await firstStorage.audit.append({
@@ -561,6 +560,7 @@ test("createVoicePostgresRuntimeStorage exposes persistent audit events", async 
     type: "operator.action",
   });
   const secondStorage = createVoicePostgresRuntimeStorage({
+    synthetic: true,
     sql,
   });
 

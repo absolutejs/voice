@@ -47,6 +47,7 @@ afterEach(async () => {
 test("createVoiceFileSessionStore persists sessions across instances", async () => {
   const directory = await createTempDirectory();
   const firstStore = createVoiceFileSessionStore({
+    synthetic: true,
     directory,
   });
 
@@ -55,6 +56,7 @@ test("createVoiceFileSessionStore persists sessions across instances", async () 
   await firstStore.set("session-1", session);
 
   const secondStore = createVoiceFileSessionStore({
+    synthetic: true,
     directory,
   });
   const restored = await secondStore.get("session-1");
@@ -117,6 +119,7 @@ test("createVoiceFileReviewStore persists and sorts review artifacts", async () 
 test("createVoiceFileRuntimeStorage exposes persistent sessions and reviews", async () => {
   const directory = await createTempDirectory();
   const runtimeStorage = createVoiceFileRuntimeStorage({
+    synthetic: true,
     directory,
   });
 
@@ -144,6 +147,7 @@ test("createVoiceFileRuntimeStorage exposes persistent sessions and reviews", as
   );
 
   const secondRuntimeStorage = createVoiceFileRuntimeStorage({
+    synthetic: true,
     directory,
   });
 
@@ -378,6 +382,7 @@ test("createVoiceFileExternalObjectMapStore persists and finds vendor object map
 test("createVoiceFileRuntimeStorage exposes persistent tasks and events", async () => {
   const directory = await createTempDirectory();
   const runtimeStorage = createVoiceFileRuntimeStorage({
+    synthetic: true,
     directory,
   });
 
@@ -443,6 +448,7 @@ test("createVoiceFileRuntimeStorage exposes persistent tasks and events", async 
   );
 
   const secondRuntimeStorage = createVoiceFileRuntimeStorage({
+    synthetic: true,
     directory,
   });
 

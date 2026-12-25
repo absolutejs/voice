@@ -76,8 +76,9 @@ test("write-behind store hydrates a cold session from the persistent store", asy
 
   // Fresh write-behind store (simulating a process that just restarted): memory
   // is empty, so get() must fall back to the persistent store and repopulate.
-  const memory = createVoiceMemoryStore();
+  const memory = createVoiceMemoryStore({ synthetic: true });
   const store = createVoiceWriteBehindStore({
+    synthetic: true,
     memory,
     persistent: persistent.store,
   });
@@ -94,6 +95,7 @@ test("write-behind store hydrates a cold session from the persistent store", asy
 test("write-behind store coalesces a burst of partial writes into the latest snapshot", async () => {
   const persistent = createFakePersistentStore();
   const store = createVoiceWriteBehindStore({
+    synthetic: true,
     flushDebounceMs: 40,
     persistent: persistent.store,
   });
@@ -125,6 +127,7 @@ test("write-behind store coalesces a burst of partial writes into the latest sna
 test("write-behind store flushes a committed turn immediately, bypassing the debounce", async () => {
   const persistent = createFakePersistentStore();
   const store = createVoiceWriteBehindStore({
+    synthetic: true,
     flushDebounceMs: 1_000,
     persistent: persistent.store,
   });
@@ -144,6 +147,7 @@ test("write-behind store flushes a committed turn immediately, bypassing the deb
 test("write-behind store flush() drains all pending writes (shutdown path)", async () => {
   const persistent = createFakePersistentStore();
   const store = createVoiceWriteBehindStore({
+    synthetic: true,
     flushDebounceMs: 10_000,
     persistent: persistent.store,
   });
@@ -169,6 +173,7 @@ test("write-behind store flush() drains all pending writes (shutdown path)", asy
 test("write-behind store retries a failed flush instead of losing the session", async () => {
   const persistent = createFakePersistentStore();
   const store = createVoiceWriteBehindStore({
+    synthetic: true,
     flushDebounceMs: 20,
     logger: { warn: () => {} },
     persistent: persistent.store,

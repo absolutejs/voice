@@ -422,7 +422,7 @@ test("createTwilioVoiceRoutes exposes TwiML and signed webhook routes together",
       authToken: TWILIO_AUTH_TOKEN,
       publicOrigin: TWILIO_PUBLIC_ORIGIN,
     },
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: createFakeSTTAdapter([]),
     twiml: {
       parameters: ({ query }) => ({
@@ -504,7 +504,7 @@ test("createTwilioVoiceRoutes verifies inbound form fields in Twilio case-sensit
       expectedAccountSid: "AC11111111111111111111111111111111",
       publicOrigin: TWILIO_PUBLIC_ORIGIN,
     },
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: createFakeSTTAdapter([]),
   });
   const url = `${TWILIO_PUBLIC_ORIGIN}/api/voice/twilio`;
@@ -550,7 +550,7 @@ test("createTwilioVoiceRoutes rejects untrusted TwiML ingress", async () => {
       expectedAccountSid,
       publicOrigin: TWILIO_PUBLIC_ORIGIN,
     },
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: createFakeSTTAdapter([]),
   });
   const url = `${TWILIO_PUBLIC_ORIGIN}/api/voice/twilio`;
@@ -600,7 +600,7 @@ test("createTwilioVoiceRoutes exposes carrier setup status", async () => {
       authToken: TWILIO_AUTH_TOKEN,
       publicOrigin: TWILIO_PUBLIC_ORIGIN,
     },
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     setup: {
       path: "/voice/twilio/setup",
       requiredEnv: {
@@ -662,7 +662,7 @@ test("createTwilioVoiceRoutes exposes a local telephony smoke test", async () =>
       authToken: TWILIO_AUTH_TOKEN,
       publicOrigin: TWILIO_PUBLIC_ORIGIN,
     },
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     setup: {
       requiredEnv: {
         TWILIO_AUTH_TOKEN: "present",
@@ -760,7 +760,7 @@ test("twilio bridge forwards inbound media to the voice session and streams outb
       onTurn: async () => ({
         assistantText: "Copy that.",
       }),
-      session: createVoiceMemoryStore(),
+      session: createVoiceMemoryStore({ synthetic: true }),
       stt: createFakeSTTAdapter(receivedAudio),
       trace,
       tts: createFakeTTSAdapter(),
@@ -907,7 +907,7 @@ test("twilio bridge can emit a compact call review artifact on close", async () 
         },
         title: "Phone call",
       },
-      session: createVoiceMemoryStore(),
+      session: createVoiceMemoryStore({ synthetic: true }),
       stt: createFakeSTTAdapter(receivedAudio),
       tts: createFakeTTSAdapter(),
       turnDetection: {

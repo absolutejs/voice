@@ -1,3 +1,4 @@
+import { browserRoutes, type ManagedBrowserVoice } from "./browser";
 import { Elysia } from "elysia";
 import { websocket } from "elysia/websocket";
 import type {
@@ -525,8 +526,13 @@ const resolveAuthenticate = async (
 };
 
 export const createVoiceLiveMonitorRoutes = (
-  options: VoiceLiveMonitorRoutesOptions,
+  options:
+    | (VoiceLiveMonitorRoutesOptions & { synthetic: true })
+    | { browser: ManagedBrowserVoice },
 ) => {
+  if ("browser" in options) return browserRoutes(options.browser, true);
+  if (options.synthetic !== true)
+    throw Error("Managed observer authority required");
   const basePath = options.basePath ?? DEFAULT_BASE_PATH;
   const listenPath =
     options.listenPath === undefined

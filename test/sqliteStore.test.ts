@@ -46,17 +46,13 @@ afterEach(async () => {
 
 test("createVoiceSQLiteSessionStore persists sessions across instances", async () => {
   const path = createTempSQLitePath();
-  const firstStore = createVoiceSQLiteSessionStore({
-    path,
-  });
+  const firstStore = createVoiceSQLiteSessionStore({ synthetic: true, path });
 
   const session = await firstStore.getOrCreate("session-1");
   session.lastActivityAt = 1234;
   await firstStore.set("session-1", session);
 
-  const secondStore = createVoiceSQLiteSessionStore({
-    path,
-  });
+  const secondStore = createVoiceSQLiteSessionStore({ synthetic: true, path });
   const restored = await secondStore.get("session-1");
   const summaries = await secondStore.list();
 
@@ -268,6 +264,7 @@ test("createVoiceSQLiteCampaignStore persists campaign proof records across inst
 test("createVoiceSQLiteRuntimeStorage exposes persistent sessions, reviews, campaigns, tasks, events, and external object maps", async () => {
   const path = createTempSQLitePath();
   const runtimeStorage = createVoiceSQLiteRuntimeStorage({
+    synthetic: true,
     path,
   });
 
@@ -358,6 +355,7 @@ test("createVoiceSQLiteRuntimeStorage exposes persistent sessions, reviews, camp
   );
 
   const secondRuntimeStorage = createVoiceSQLiteRuntimeStorage({
+    synthetic: true,
     path,
   });
 
@@ -512,6 +510,7 @@ test("createVoiceSQLiteAuditEventStore persists and filters audit events", async
 test("createVoiceSQLiteRuntimeStorage exposes persistent audit events", async () => {
   const path = createTempSQLitePath();
   const firstStorage = createVoiceSQLiteRuntimeStorage({
+    synthetic: true,
     path,
   });
   const event = await firstStorage.audit.append({
@@ -525,6 +524,7 @@ test("createVoiceSQLiteRuntimeStorage exposes persistent audit events", async ()
     type: "operator.action",
   });
   const secondStorage = createVoiceSQLiteRuntimeStorage({
+    synthetic: true,
     path,
   });
 

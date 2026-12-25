@@ -367,6 +367,60 @@ export const createVoiceConnection = (
   };
 
   const connect = () => {
+    if (options.synthetic === true) {
+      dial();
+      return;
+    }
+    if (
+      path.includes("//") ||
+      !options.authorizeSocket ||
+      options.query ||
+      options.scenarioId ||
+      !/^\/[a-zA-Z0-9_/-]+$/.test(path) ||
+      window.location.protocol !== "https:"
+    )
+      throw Error("Secure Voice grant hook required");
+    const gen = lifecycleGeneration,
+      controller = new AbortController();
+    reconnectPreparationAbort = controller;
+    const timer = setTimeout(() => controller.abort(), 10000);
+    void Promise.race([
+      Promise.resolve().then(() => {
+        controller.signal.throwIfAborted();
+        return options.authorizeSocket!({
+          path,
+          sessionId: state.sessionId,
+          attempt: state.reconnectAttempts,
+          signal: controller.signal,
+        });
+      }),
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(Error("Expired")),
+          { once: true },
+        ),
+      ),
+    ])
+      .then(() => {
+        if (
+          !disposed &&
+          gen === lifecycleGeneration &&
+          !controller.signal.aborted
+        )
+          dial();
+      })
+      .catch(() => {
+        if (!disposed && gen === lifecycleGeneration)
+          emitTerminalFailure("Voice admission failed.");
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (reconnectPreparationAbort === controller)
+          reconnectPreparationAbort = null;
+      });
+  };
+  const dial = () => {
     if (disposed) return;
     const ws = new WebSocket(
       buildWsUrl(path, state.sessionId, state.scenarioId, options.query ?? {}),
@@ -507,7 +561,7 @@ export const createVoiceConnection = (
       return;
     }
 
-    if (typeof value !== "string") {
+    if (typeof value !== "string" || options.synthetic !== true) {
       return;
     }
     if (state.pendingMessages.length >= MAX_PENDING_CONTROL_MESSAGES) {
@@ -648,3 +702,32 @@ export const createVoiceConnection = (
     getSessionId: () => state.sessionId,
   };
 };
+
+export async function authorizeVoiceSocket({
+  path,
+  sessionId,
+  signal,
+}: {
+  path: string;
+  sessionId: string;
+  signal: AbortSignal;
+}) {
+  if (
+    window.location.protocol !== "https:" ||
+    path.includes("//") ||
+    !/^\/[\w/-]+$/.test(path)
+  )
+    throw Error("Invalid Voice path");
+  const response = await fetch(
+    path + "/grant?sessionId=" + encodeURIComponent(sessionId),
+    {
+      signal,
+      credentials: "same-origin",
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      mode: "same-origin",
+    },
+  );
+  if (response.status !== 204) throw Error("Voice grant denied");
+}

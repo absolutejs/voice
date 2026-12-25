@@ -398,7 +398,7 @@ export const createVoiceDrizzleRuntimeStorage = <
     StoredVoiceIncidentBundleArtifact,
   TMemory extends VoiceAssistantMemoryRecord = VoiceAssistantMemoryRecord,
 >(
-  options: VoiceDrizzleStoreOptions,
+  options: VoiceDrizzleStoreOptions & { synthetic: true },
 ): VoiceDrizzleRuntimeStorage<
   TSession,
   TReview,
@@ -411,31 +411,41 @@ export const createVoiceDrizzleRuntimeStorage = <
   TAuditDelivery,
   TIncident,
   TMemory
-> => ({
-  audit: createDrizzleAuditEventStore<TAudit>(options.db),
-  auditDeliveries: createDrizzleAuditSinkDeliveryStore<TAuditDelivery>(
-    options.db,
-  ),
-  campaigns: createDrizzleCampaignStore(options.db),
-  events: createDrizzleEventStore<TEvent>(options.db),
-  externalObjects: createDrizzleExternalObjectMapStore<TMapping>(options.db),
-  incidentBundles: createVoiceDrizzleIncidentBundleStore<TIncident>({
-    db: options.db,
-  }),
-  memories: createVoiceDrizzleAssistantMemoryStore<TMemory>({ db: options.db }),
-  reviews: createDrizzleReviewStore<TReview>(options.db),
-  session: createDrizzleSessionStore<TSession>(options.db),
-  tasks: createDrizzleTaskStore<TTask>(options.db),
-  traceDeliveries: createDrizzleTraceSinkDeliveryStore<TTraceDelivery>(
-    options.db,
-  ),
-  traces: createDrizzleTraceEventStore<TTrace>(options.db),
-});
+> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+  return {
+    audit: createDrizzleAuditEventStore<TAudit>(options.db),
+    auditDeliveries: createDrizzleAuditSinkDeliveryStore<TAuditDelivery>(
+      options.db,
+    ),
+    campaigns: createDrizzleCampaignStore(options.db),
+    events: createDrizzleEventStore<TEvent>(options.db),
+    externalObjects: createDrizzleExternalObjectMapStore<TMapping>(options.db),
+    incidentBundles: createVoiceDrizzleIncidentBundleStore<TIncident>({
+      db: options.db,
+    }),
+    memories: createVoiceDrizzleAssistantMemoryStore<TMemory>({
+      db: options.db,
+    }),
+    reviews: createDrizzleReviewStore<TReview>(options.db),
+    session: createDrizzleSessionStore<TSession>(options.db),
+    tasks: createDrizzleTaskStore<TTask>(options.db),
+    traceDeliveries: createDrizzleTraceSinkDeliveryStore<TTraceDelivery>(
+      options.db,
+    ),
+    traces: createDrizzleTraceEventStore<TTrace>(options.db),
+  };
+};
+
 export const createVoiceDrizzleSessionStore = <
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
 >(
-  options: VoiceDrizzleStoreOptions,
-): VoiceSessionStore<TSession> => createDrizzleSessionStore(options.db);
+  options: VoiceDrizzleStoreOptions & { synthetic: true },
+): VoiceSessionStore<TSession> => {
+  if (options?.synthetic !== true) throw Error("Synthetic session store only");
+  return createDrizzleSessionStore(options.db);
+};
+
 export const createVoiceDrizzleTaskStore = <
   TTask extends StoredVoiceOpsTask = StoredVoiceOpsTask,
 >(

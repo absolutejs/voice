@@ -39,11 +39,12 @@ test("rejects an unauthorized socket before creating provider resources", async 
   let ttsOpens = 0;
   const stt = buildStt();
   const app = voice({
+    synthetic: true,
     authorizeConnection: ({ query, sessionId }) =>
       query.admission === "valid" && sessionId === "allowed",
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: {
       ...stt,
       open: (...args) => {
@@ -85,6 +86,7 @@ test("admits a valid socket and passes its query to authorization", async () => 
   let authorizedSession = "";
   let authorizedHost = "";
   const app = voice({
+    synthetic: true,
     authorizeConnection: ({ headers, query, sessionId }) => {
       authorizedSession =
         query.admission === "valid" ? sessionId : "invalid-query";
@@ -94,7 +96,7 @@ test("admits a valid socket and passes its query to authorization", async () => 
     },
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: buildStt(),
   });
   const port = listenOnAvailablePort(app);
@@ -116,6 +118,7 @@ test("admits a valid socket and passes its query to authorization", async () => 
 test("passes WebSocket upgrade cookies to authorization", async () => {
   let admissionCookie = "";
   const app = voice({
+    synthetic: true,
     authorizeConnection: ({ headers }) => {
       admissionCookie = headers.get("cookie") ?? "";
 
@@ -123,7 +126,7 @@ test("passes WebSocket upgrade cookies to authorization", async () => {
     },
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: buildStt(),
   });
   const port = listenOnAvailablePort(app);
@@ -151,10 +154,11 @@ test("waits for pending authorization before handling the first audio frame", as
   let audioFrames = 0;
   let closeCode: number | null = null;
   const app = voice({
+    synthetic: true,
     authorizeConnection: () => authorization.promise,
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: {
       kind: "stt",
       open: () => ({
@@ -200,10 +204,11 @@ test("does not create provider resources after a socket closes during authorizat
   const authorization = Promise.withResolvers<boolean>();
   let sttOpens = 0;
   const app = voice({
+    synthetic: true,
     authorizeConnection: () => authorization.promise,
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: {
       kind: "stt",
       open: () => {
@@ -240,8 +245,9 @@ test("does not create provider resources after a socket closes during authorizat
 
 test("provider initialization failure closes once and is not retried by queued audio", async () => {
   let sttOpens = 0;
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const app = voice({
+    synthetic: true,
     onTurn: () => {},
     path: "/voice",
     session: store,
@@ -285,13 +291,14 @@ test("pre-provider resolver failure closes once without opening or retrying prov
   let lexiconCalls = 0;
   let sttOpens = 0;
   const app = voice({
+    synthetic: true,
     lexicon: async () => {
       lexiconCalls += 1;
       throw new Error("lexicon database unavailable");
     },
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: {
       kind: "stt",
       open: () => {
@@ -330,8 +337,9 @@ test("pre-provider resolver failure closes once without opening or retrying prov
 
 test("partial provider initialization is rolled back and persisted as failed", async () => {
   let providerCloses = 0;
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const app = voice({
+    synthetic: true,
     onTurn: () => {},
     path: "/voice",
     session: store,

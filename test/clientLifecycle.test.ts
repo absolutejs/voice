@@ -46,6 +46,7 @@ test("explicit connection close sends the terminal protocol message first", () =
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     query: { admission: "token" },
     sessionId: "session",
   });
@@ -86,6 +87,7 @@ test("recoverable disconnect closes without sending a terminal message", () => {
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     sessionId: "session",
   });
   connection.disconnect();
@@ -130,6 +132,7 @@ test("a flapping accepted socket exhausts its reconnect budget", async () => {
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 2,
     reconnectMaxDelayMs: 1,
     reconnectResetAfterMs: 100,
@@ -186,6 +189,7 @@ test("an authorization rejection fails without reconnecting", async () => {
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 15,
     reconnectMaxDelayMs: 1,
   });
@@ -250,6 +254,7 @@ test("provider initialization rejection fails without reconnecting", async () =>
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 15,
     reconnectMaxDelayMs: 1,
   });
@@ -290,6 +295,7 @@ test("raw WebSocket open does not advertise an active session before server init
     },
   });
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     sessionId: "initializing",
   });
   connection.subscribe((message) => {
@@ -352,6 +358,7 @@ test("reconnect preparation completes before a replacement socket opens", async 
   });
 
   createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 1,
     prepareReconnect: async ({ attempt, sessionId }) => {
       events.push(`prepare:${attempt}:${sessionId}`);
@@ -403,6 +410,7 @@ test("teardown invalidates reconnect preparation already in flight", async () =>
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 2,
     prepareReconnect: () => preparation.promise,
     reconnectMaxDelayMs: 1,
@@ -451,6 +459,7 @@ test("definitive reconnect preparation rejection fails immediately", async () =>
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 15,
     prepareReconnect: () => {
       preparations += 1;
@@ -502,6 +511,7 @@ test("exhausted reconnect preparation emits a terminal failure", async () => {
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 1,
     prepareReconnect: () => {
       throw new Error("renewal rejected");
@@ -549,6 +559,7 @@ test("disconnected realtime audio is dropped while control messages remain bound
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     sessionId: "session",
   });
   connection.sendAudio(new Uint8Array([1, 2, 3]));
@@ -578,6 +589,7 @@ test("start rejects in-socket session switching", () => {
     },
   });
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     sessionId: "session-a",
   });
 
@@ -627,6 +639,7 @@ test("call controls resolve only after the matching server acknowledgement", asy
   });
 
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     sessionId: "session",
   });
 
@@ -665,7 +678,7 @@ test("call controls fail instead of queueing while disconnected", async () => {
     },
   });
 
-  const connection = createVoiceConnection("/voice");
+  const connection = createVoiceConnection("/voice", { synthetic: true });
   await expect(connection.callControl({ action: "pause" })).rejects.toThrow(
     "pause is unavailable while disconnected",
   );
@@ -753,6 +766,7 @@ test("deferred voice stream start is inert after close", async () => {
     },
   });
   const stream = createVoiceStream("/voice", {
+    synthetic: true,
     browserMedia: {
       getPeerConnection: () => {
         mediaLookups += 1;
@@ -801,6 +815,7 @@ test("reconnect preparation timeout aborts the hook and exhausts normally", asyn
     },
   });
   const connection = createVoiceConnection("/voice", {
+    synthetic: true,
     maxReconnectAttempts: 1,
     prepareReconnect: ({ signal }) =>
       new Promise<void>(() => {
@@ -824,4 +839,43 @@ test("reconnect preparation timeout aborts the hook and exhausts normally", asyn
   expect(errors).toEqual([
     "Voice authorization could not be renewed for reconnect.",
   ]);
+});
+
+test("managed browser awaits fresh approval and drops early controls", async () => {
+  const sent: unknown[] = [];
+  let opened = 0;
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      opened++;
+    }
+    close() {}
+    send(v: unknown) {
+      sent.push(v);
+    }
+  }
+  Object.assign(globalThis, {
+    WebSocket: Socket,
+    window: { location: { protocol: "https:", host: "voice.test" } },
+  });
+  const client = createVoiceConnection("/voice", {
+    authorizeSocket: async () => {
+      await Bun.sleep(5);
+    },
+  });
+  client.endTurn();
+  expect(opened).toBe(0);
+  await Bun.sleep(30);
+  expect(opened).toBe(1);
+  expect(sent).toEqual([]);
+  client.disconnect();
+  const closed = createVoiceConnection("/voice", {
+    authorizeSocket: async () => {
+      await Bun.sleep(5);
+    },
+  });
+  closed.disconnect();
+  await Bun.sleep(25);
+  expect(opened).toBe(1);
 });

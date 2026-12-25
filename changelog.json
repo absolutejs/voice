@@ -6,6 +6,36 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require managed browser sessions, single-use grants, protected turn receipts and whole-session cost controls.",
+					"symbols": [
+						"voice",
+						"createVoiceSession",
+						"createVoiceLiveMonitorRoutes",
+						"VoiceConnectionOptions",
+						"createVoiceMemoryStore",
+						"createVoiceFileSessionStore",
+						"createVoiceSQLiteSessionStore",
+						"createVoicePostgresSessionStore",
+						"createVoiceFileRuntimeStorage",
+						"createVoiceSQLiteRuntimeStorage",
+						"createVoicePostgresRuntimeStorage",
+						"createVoiceWriteBehindStore",
+						"createVoiceDrizzleRuntimeStorage",
+						"createVoiceDrizzleSessionStore"
+					],
+					"migration": {
+						"instruction": "Drain browser workers and adopt reviewed sessions. Supply managedBrowserVoice and a fresh authorizeSocket hook. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.8.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require a whole-call spending contract before answer, authenticated carrier admission and independently verified settlement.",
 					"symbols": [
 						"InboundVoiceHost",

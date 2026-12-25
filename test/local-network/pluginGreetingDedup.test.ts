@@ -96,6 +96,7 @@ test("greets exactly once when the open handler races concurrent audio frames", 
   });
 
   const app = voice({
+    synthetic: true,
     greeting: GREETING,
     // One of the awaited steps inside createManagedSession. Holding it open keeps
     // every concurrent open/audio handler parked inside the session-creation
@@ -108,7 +109,7 @@ test("greets exactly once when the open handler races concurrent audio frames", 
     },
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: buildStt(),
     tts: buildTts(spoken),
   });
@@ -148,10 +149,11 @@ test("dedup is per-session: two distinct sessions each greet once", async () => 
   const spoken: string[] = [];
 
   const app = voice({
+    synthetic: true,
     greeting: GREETING,
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: buildStt(),
     tts: buildTts(spoken),
   });
@@ -179,6 +181,7 @@ test("a replacement socket never inherits pending creation bound to the old sock
   let audioFrames = 0;
   const lexicon = Promise.withResolvers<void>();
   const app = voice({
+    synthetic: true,
     greeting: GREETING,
     lexicon: async () => {
       await lexicon.promise;
@@ -187,7 +190,7 @@ test("a replacement socket never inherits pending creation bound to the old sock
     },
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: {
       kind: "stt",
       open: () => ({
@@ -265,6 +268,7 @@ test("closing during greeting cancels queued audio and idle watchdogs", async ()
   const greeting = Promise.withResolvers<void>();
   const spoken: string[] = [];
   const app = voice({
+    synthetic: true,
     greeting: GREETING,
     idleReprompt: {
       afterMs: 20,
@@ -273,7 +277,7 @@ test("closing during greeting cancels queued audio and idle watchdogs", async ()
     },
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: buildStt(),
     tts: {
       kind: "tts",
@@ -309,8 +313,9 @@ test("closing during greeting cancels queued audio and idle watchdogs", async ()
 
 test("a start message cannot switch an admitted socket to another session", async () => {
   let audioFrames = 0;
-  const store = createVoiceMemoryStore();
+  const store = createVoiceMemoryStore({ synthetic: true });
   const app = voice({
+    synthetic: true,
     onTurn: () => {},
     path: "/voice",
     session: store,

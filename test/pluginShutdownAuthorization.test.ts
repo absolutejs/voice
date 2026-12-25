@@ -3,10 +3,11 @@ import { createVoiceMemoryStore, voice } from "../src";
 
 const setup = (authorize: () => boolean | Promise<boolean>) => {
   const app = voice({
+    synthetic: true,
     authorizeConnection: authorize,
     onTurn: () => {},
     path: "/voice",
-    session: createVoiceMemoryStore(),
+    session: createVoiceMemoryStore({ synthetic: true }),
     stt: {
       kind: "stt",
       open: () => ({

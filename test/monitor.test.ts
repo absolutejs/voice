@@ -192,6 +192,7 @@ describe("createVoiceLiveMonitorRoutes default control handlers", () => {
     });
     registry.register(record);
     const routes = createVoiceLiveMonitorRoutes({
+      synthetic: true,
       controlHandlers: customHandler
         ? { [message.type]: () => customHandler() }
         : undefined,
@@ -331,7 +332,7 @@ describe("createVoiceLiveMonitorRoutes wired against stub handle", () => {
         sessionId: "session-1",
       }),
     );
-    createVoiceLiveMonitorRoutes({ registry });
+    createVoiceLiveMonitorRoutes({ synthetic: true, registry });
     // Directly trigger via the public handle to prove the registry surfaces
     // the right session; control routes wire JSON -> handle calls.
     await registry
