@@ -8,6 +8,9 @@
 					"kind": "breaking",
 					"summary": "Require verified callback claims, single-use media grants and supervised carrier reconciliation.",
 					"symbols": [
+						"TwilioMediaStreamBridgeOptions",
+						"VoicePluginConfig",
+						"managedVoiceCampaigns",
 						"createVoicePhoneAgent",
 						"createVoiceTelephonyWebhookHandler",
 						"createVoiceTelephonyWebhookRoutes",

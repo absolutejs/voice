@@ -411,3 +411,57 @@ pg(
     }
   },
 );
+for (const p of ["plivo", "telnyx"] as const)
+  pg(p + " admits bound media and closes on a changed stream", async () => {
+    const { api, db, state, socket } = await fixture(p);
+    try {
+      await api.adopt([], review);
+      const s = socket(),
+        tel = p === "telnyx";
+      await s.handleMessage(
+        tel
+          ? {
+              event: "start",
+              sequence_number: "1",
+              stream_id: "stream",
+              start: {
+                call_control_id: "call",
+                to: "+15551112222",
+                media_format: {
+                  encoding: "PCMU",
+                  sample_rate: 8000,
+                  channels: 1,
+                },
+              },
+            }
+          : {
+              event: "start",
+              sequenceNumber: 1,
+              start: {
+                callId: "call",
+                streamId: "stream",
+                mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000 },
+              },
+            },
+      );
+      for (const i of [2, 3]) {
+        const stream = i === 2 ? "stream" : "other";
+        await s.handleMessage({
+          event: "media",
+          ...(tel
+            ? { sequence_number: String(i), stream_id: stream }
+            : { sequenceNumber: i, streamId: stream }),
+          media: {
+            track: "inbound",
+            timestamp: String(Date.now() + i),
+            payload: "AQ==",
+          },
+        });
+      }
+      expect(state.frames).toBe(2);
+      expect(state.aborts).toBe(1);
+      await api.supervise();
+    } finally {
+      await db.close();
+    }
+  });

@@ -690,7 +690,9 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
     });
     if (row.stage === "closed") return row.evidence;
     const g = row.binding;
-    const result = await host.settlement(structuredClone(g), key);
+    const result = structuredClone(
+      await host.settlement(structuredClone(g), key),
+    );
     if (!result) return;
     check(
       result.final === true &&
@@ -813,7 +815,12 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         : tel
           ? m.stream_id
           : (m.streamId ?? a?.streamId);
-      check(id(stream));
+      check(
+        id(stream) &&
+          [m.streamSid, m.stream_id, m.streamId].every(
+            (x) => x === undefined || x === stream,
+          ),
+      );
       if (!g) {
         check(m.event === "start" && seq === 1 && a);
         const call = tw
@@ -823,6 +830,9 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
             : (a.callId ?? a.callUuid);
         check(
           id(call) &&
+            [a.callId, a.callSid, a.callUuid, a.call_control_id].every(
+              (x) => x === undefined || x === call,
+            ) &&
             [a.streamSid, a.stream_id, a.streamId].every(
               (x) => x === undefined || x === stream,
             ),
@@ -857,6 +867,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         check(
           /^[a-zA-Z0-9_.:-]+$/.test(grant.session) &&
             grant.verified === true &&
+            (a.to === undefined || a.to === grant.destination) &&
             grant.stream === stream &&
             grant.call === call &&
             id(grant.grant) &&
@@ -943,6 +954,8 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
           return;
         }
         clearTimeout(timeout);
+        delete m.extra_headers;
+        delete a.client_state;
         delete a.call_session_id;
         a.custom_parameters = a.customParameters = { sessionId: g.session };
         a.extra_headers = a.extraHeaders = "sessionId=" + g.session;
@@ -950,6 +963,15 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         check(stream === g.stream);
         if (m.event === "stop") {
           close();
+          return;
+        }
+        if (tw || tel ? m.event === "mark" : m.event === "playedStream") {
+          check(id(tw || tel ? m.mark?.name : m.name));
+          await current(key, g);
+          last = Date.now();
+          live();
+          check(handler);
+          await handler.handleMessage(JSON.stringify(m));
           return;
         }
         check(m.event === "media" && m.media?.track === "inbound");
@@ -961,7 +983,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
             Buffer.from(payload, "base64").toString("base64") === payload,
         );
         check(
-          /^\d{1,12}$/.test(String(timestamp)) && Number(timestamp) > stamp,
+          /^\d{1,15}$/.test(String(timestamp)) && Number(timestamp) > stamp,
         );
         stamp = Number(timestamp);
         await current(key, g);
