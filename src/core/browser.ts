@@ -1,3 +1,4 @@
+import { delegateVoice } from "../spend";
 import { createHash, randomBytes } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 import { Elysia } from "elysia";
@@ -223,9 +224,7 @@ export type BrowserVoiceHost<T> = {
   ): Promise<{ result: VoiceRouteResult; evidence: string }>;
   verify(tx: T, binding: Binding, receipt: Receipt): Promise<boolean>;
   stopped(tx: T, binding: Binding, connection: string): Promise<boolean>;
-  statement(
-    binding: Binding,
-  ): Promise<{
+  statement(binding: Binding): Promise<{
     reservation: string;
     actualMicros: number;
     allCharges: true;
@@ -748,12 +747,15 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       }
     }
     function adapter<A extends STTAdapter | TTSAdapter>(source: A): A {
-      return {
+      const guarded = {
         ...source,
         open: async (options: never) => {
           await guard("provider");
           sync();
-          const instance = await source.open(options);
+          const instance = await source.open({
+            ...(options as object),
+            signal,
+          } as never);
           if (signal.aborted) {
             await instance.close();
             throw Error("Closed");
@@ -778,6 +780,12 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
           });
         },
       } as A;
+      return Reflect.get(
+        source.open,
+        Symbol.for("@absolutejs/voice/guarded-open/1"),
+      )
+        ? delegateVoice(guarded)
+        : guarded;
     }
     async function start() {
       const a = await claim(new Headers(headers), session, mode, signal);

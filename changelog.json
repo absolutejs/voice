@@ -6,6 +6,24 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require single-use provider grants, live authorization, bounded transport and independent settlement.",
+					"symbols": [
+						"managedVoiceProviders",
+						"voiceProviderAdapter"
+					],
+					"migration": {
+						"instruction": "Drain legacy work, fence historical grants and bind each first-party factory with managedVoiceProviders. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.9.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require managed browser sessions, single-use grants, protected turn receipts and whole-session cost controls.",
 					"symbols": [
 						"voice",
