@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 import {
   buildVoiceAuditDeliveryReport,
-  createVoiceAuditDeliveryRoutes,
   createVoiceAuditEvent,
   createVoiceAuditSinkDeliveryRecord,
-  createVoiceAuditSinkDeliveryWorker,
   createVoiceMemoryAuditSinkDeliveryStore,
   renderVoiceAuditDeliveryHTML,
   resolveVoiceAuditDeliveryFilter,
@@ -118,74 +116,4 @@ test("renderVoiceAuditDeliveryHTML renders sink errors and event details", async
   expect(html).toContain("warehouse unavailable");
   expect(html).toContain("lookup_order");
   expect(html).toContain("https://warehouse.test/audit");
-});
-
-test("createVoiceAuditDeliveryRoutes exposes json and html queue surfaces", async () => {
-  const store = await seedAuditDeliveries();
-  const routes = createVoiceAuditDeliveryRoutes({
-    store,
-  });
-  const json = await routes.handle(
-    new Request("http://localhost/api/voice-audit-deliveries?status=failed"),
-  );
-  const html = await routes.handle(
-    new Request("http://localhost/audit/deliveries?q=provider"),
-  );
-
-  expect(await json.json()).toMatchObject({
-    deliveries: [
-      {
-        deliveryStatus: "failed",
-        id: "audit-delivery-failed",
-      },
-    ],
-    summary: {
-      failed: 1,
-      total: 1,
-    },
-  });
-  expect(await html.text()).toContain("audit-delivery-ok");
-});
-
-test("createVoiceAuditDeliveryRoutes can expose an explicit drain endpoint", async () => {
-  const store = await seedAuditDeliveries();
-  const worker = createVoiceAuditSinkDeliveryWorker({
-    deliveries: store,
-    leases: createLeaseCoordinator(),
-    sinks: [
-      {
-        deliver: ({ events }) => ({
-          attempts: 1,
-          deliveredAt: Date.now(),
-          eventCount: events.length,
-          status: "delivered",
-        }),
-        id: "warehouse",
-      },
-    ],
-    workerId: "audit-worker",
-  });
-  const routes = createVoiceAuditDeliveryRoutes({
-    store,
-    worker,
-  });
-  const html = await routes.handle(
-    new Request("http://localhost/audit/deliveries"),
-  );
-  const response = await routes.handle(
-    new Request("http://localhost/api/voice-audit-deliveries/drain", {
-      method: "POST",
-    }),
-  );
-  const body = await response.json();
-
-  expect(await html.text()).toContain("Drain audit deliveries");
-  expect(body).toMatchObject({
-    attempted: 1,
-    delivered: 1,
-    failed: 0,
-  });
-  expect((await store.get("audit-delivery-failed"))?.deliveryStatus).toBe(
-    "delivered",
-  );
 });

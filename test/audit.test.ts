@@ -122,6 +122,7 @@ test("retention policy can append audit evidence for dry-runs and deletes", asyn
   };
 
   const report = await applyVoiceDataRetentionPolicy({
+    synthetic: true,
     audit,
     beforeOrAt: 200,
     scopes: ["tasks"],

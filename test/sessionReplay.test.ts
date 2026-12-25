@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   createVoiceMemoryTraceEventStore,
-  createVoiceSessionListRoutes,
-  createVoiceSessionReplayHTMLHandler,
-  createVoiceSessionReplayRoutes,
   createVoiceTraceEvent,
   renderVoiceSessionsHTML,
   summarizeVoiceSessions,
@@ -119,45 +116,6 @@ test("summarizeVoiceSessionReplay builds a per-session timeline and turn summary
   ]);
 });
 
-test("createVoiceSessionReplayHTMLHandler returns replay html for a session", async () => {
-  const response = await createVoiceSessionReplayHTMLHandler({
-    events: createReplayEvents(),
-  })({
-    params: {
-      sessionId: "session-replay",
-    },
-  });
-
-  expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-  expect(await response.text()).toContain("Voice Session session-replay");
-});
-
-test("createVoiceSessionReplayRoutes exposes json and html replay endpoints", async () => {
-  const store = createVoiceMemoryTraceEventStore();
-  for (const event of createReplayEvents()) {
-    await store.append(event);
-  }
-  const routes = createVoiceSessionReplayRoutes({
-    store,
-  });
-  const json = await routes.handle(
-    new Request("http://localhost/api/voice-sessions/session-replay/replay"),
-  );
-  const html = await routes.handle(
-    new Request(
-      "http://localhost/api/voice-sessions/session-replay/replay/htmx",
-    ),
-  );
-
-  expect(await json.json()).toMatchObject({
-    sessionId: "session-replay",
-    summary: {
-      turnCount: 1,
-    },
-  });
-  expect(await html.text()).toContain("Voice Session session-replay");
-});
-
 test("summarizeVoiceSessions lists searchable sessions with replay links", async () => {
   const sessions = await summarizeVoiceSessions({
     events: createReplayEvents(),
@@ -259,32 +217,4 @@ test("renderVoiceSessionsHTML renders replay links", async () => {
 
   expect(renderVoiceSessionsHTML(sessions)).toContain("Open replay");
   expect(renderVoiceSessionsHTML(sessions)).toContain("Open operations record");
-});
-
-test("createVoiceSessionListRoutes exposes json and html session list endpoints", async () => {
-  const store = createVoiceMemoryTraceEventStore();
-  for (const event of createReplayEvents()) {
-    await store.append(event);
-  }
-  const routes = createVoiceSessionListRoutes({
-    operationsRecordHref: "/voice-operations/:sessionId",
-    store,
-  });
-  const json = await routes.handle(
-    new Request("http://localhost/api/voice-sessions?status=failed"),
-  );
-  const html = await routes.handle(
-    new Request("http://localhost/api/voice-sessions/htmx?provider=openai"),
-  );
-
-  expect(await json.json()).toMatchObject([
-    {
-      operationsRecordHref: "/voice-operations/session-replay",
-      sessionId: "session-replay",
-      status: "failed",
-    },
-  ]);
-  const htmlText = await html.text();
-  expect(htmlText).toContain("session-replay");
-  expect(htmlText).toContain("/voice-operations/session-replay");
 });

@@ -2,10 +2,8 @@ import { expect, test } from "bun:test";
 import {
   buildVoiceTraceDeliveryReport,
   createVoiceMemoryTraceSinkDeliveryStore,
-  createVoiceTraceDeliveryRoutes,
   createVoiceTraceEvent,
   createVoiceTraceSinkDeliveryRecord,
-  createVoiceTraceSinkDeliveryWorker,
   renderVoiceTraceDeliveryHTML,
   resolveVoiceTraceDeliveryFilter,
   type VoiceRedisTaskLeaseCoordinator,
@@ -124,74 +122,4 @@ test("renderVoiceTraceDeliveryHTML renders sink errors and trace event details",
   expect(html).toContain("trace warehouse unavailable");
   expect(html).toContain("session.error");
   expect(html).toContain("https://warehouse.test/traces");
-});
-
-test("createVoiceTraceDeliveryRoutes exposes json and html queue surfaces", async () => {
-  const store = await seedTraceDeliveries();
-  const routes = createVoiceTraceDeliveryRoutes({
-    store,
-  });
-  const json = await routes.handle(
-    new Request("http://localhost/api/voice-trace-deliveries?status=failed"),
-  );
-  const html = await routes.handle(
-    new Request("http://localhost/traces/deliveries?q=assistant"),
-  );
-
-  expect(await json.json()).toMatchObject({
-    deliveries: [
-      {
-        deliveryStatus: "failed",
-        id: "trace-delivery-failed",
-      },
-    ],
-    summary: {
-      failed: 1,
-      total: 1,
-    },
-  });
-  expect(await html.text()).toContain("trace-delivery-ok");
-});
-
-test("createVoiceTraceDeliveryRoutes can expose an explicit drain endpoint", async () => {
-  const store = await seedTraceDeliveries();
-  const worker = createVoiceTraceSinkDeliveryWorker({
-    deliveries: store,
-    leases: createLeaseCoordinator(),
-    sinks: [
-      {
-        deliver: ({ events }) => ({
-          attempts: 1,
-          deliveredAt: Date.now(),
-          eventCount: events.length,
-          status: "delivered",
-        }),
-        id: "warehouse",
-      },
-    ],
-    workerId: "trace-worker",
-  });
-  const routes = createVoiceTraceDeliveryRoutes({
-    store,
-    worker,
-  });
-  const html = await routes.handle(
-    new Request("http://localhost/traces/deliveries"),
-  );
-  const response = await routes.handle(
-    new Request("http://localhost/api/voice-trace-deliveries/drain", {
-      method: "POST",
-    }),
-  );
-  const body = await response.json();
-
-  expect(await html.text()).toContain("Drain trace deliveries");
-  expect(body).toMatchObject({
-    attempted: 1,
-    delivered: 1,
-    failed: 0,
-  });
-  expect((await store.get("trace-delivery-failed"))?.deliveryStatus).toBe(
-    "delivered",
-  );
 });

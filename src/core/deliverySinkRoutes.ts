@@ -173,63 +173,6 @@ export const createVoiceDeliverySinkDescriptor = (
   mode: input.mode,
   target: input.target,
 });
-export const createVoiceDeliverySinkPair = (
-  options: VoiceDeliverySinkPairOptions,
-): VoiceDeliverySinkDescriptor[] => [
-  createVoiceDeliverySinkDescriptor({
-    description: options.description,
-    href: options.auditHref,
-    id: options.auditId ?? `${options.kind}-audit-sink`,
-    kind: options.kind,
-    label: options.auditLabel ?? `${deliverySinkLabel(options.kind)} audit`,
-    mode: options.mode,
-    target: options.target,
-  }),
-  createVoiceDeliverySinkDescriptor({
-    description: options.description,
-    href: options.traceHref,
-    id: options.traceId ?? `${options.kind}-trace-sink`,
-    kind: options.kind,
-    label: options.traceLabel ?? `${deliverySinkLabel(options.kind)} trace`,
-    mode: options.mode,
-    target: options.target,
-  }),
-];
-export const createVoiceFileDeliverySink = (
-  input: Omit<VoiceDeliverySinkDescriptorInput, "kind"> = {},
-) =>
-  createVoiceDeliverySinkDescriptor({
-    ...input,
-    kind: "file",
-  });
-export const createVoicePostgresDeliverySink = (
-  input: Omit<VoiceDeliverySinkDescriptorInput, "kind"> = {},
-) =>
-  createVoiceDeliverySinkDescriptor({
-    ...input,
-    kind: "postgres",
-  });
-export const createVoiceS3DeliverySink = (
-  input: Omit<VoiceDeliverySinkDescriptorInput, "kind"> = {},
-) =>
-  createVoiceDeliverySinkDescriptor({
-    ...input,
-    kind: "s3",
-  });
-export const createVoiceSQLiteDeliverySink = (
-  input: Omit<VoiceDeliverySinkDescriptorInput, "kind"> = {},
-) =>
-  createVoiceDeliverySinkDescriptor({
-    ...input,
-    kind: "sqlite",
-  });
-export const createVoiceWebhookDeliverySink = (
-  input: Omit<VoiceDeliverySinkDescriptorInput, "kind"> = {},
-) =>
-  createVoiceDeliverySinkDescriptor({
-    ...input,
-    kind: "webhook",
-  });
 
 const renderSurfaceCard = (
   surface:
@@ -247,36 +190,6 @@ const renderSurfaceCard = (
   const body = `<span>${escapeHtml(surface.label)}</span><strong>${escapeHtml(value)}</strong><p class="muted">Delivered export records.</p>`;
 
   return `<article>${surface.href ? `<a href="${escapeHtml(surface.href)}">${body}</a>` : body}</article>`;
-};
-
-export const createVoiceDeliverySinkRoutes = (
-  options: VoiceDeliverySinkRoutesOptions,
-) => {
-  const path = options.path ?? "/api/voice-delivery-sinks";
-  const htmlPath =
-    options.htmlPath === undefined ? "/delivery-sinks" : options.htmlPath;
-  const routes = new Elysia({
-    name: options.name ?? "absolutejs-voice-delivery-sinks",
-  }).get(path, () => buildVoiceDeliverySinkReport(options));
-
-  if (htmlPath !== false) {
-    routes.get(htmlPath, async () => {
-      const report = await buildVoiceDeliverySinkReport(options);
-      const body = await (options.render ?? renderVoiceDeliverySinkHTML)(
-        report,
-        { title: options.title },
-      );
-
-      return new Response(body, {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          ...options.headers,
-        },
-      });
-    });
-  }
-
-  return routes;
 };
 export const renderVoiceDeliverySinkHTML = (
   report: VoiceDeliverySinkReport,

@@ -4,7 +4,6 @@ import {
   assertVoiceDataControlEvidence,
   buildVoiceDataControlReport,
   buildVoiceDataRetentionPlan,
-  createVoiceDataControlRoutes,
   createVoiceAuditEvent,
   createVoiceAuditSinkDeliveryRecord,
   createVoiceMemoryAuditEventStore,
@@ -217,6 +216,7 @@ test("applyVoiceDataRetentionPolicy removes selected records and keeps newest pe
   await Promise.all(traceEvents.map((event) => traces.append(event)));
 
   const report = await applyVoiceDataRetentionPolicy({
+    synthetic: true,
     campaigns,
     keepNewest: {
       campaigns: 1,
@@ -286,6 +286,7 @@ test("applyVoiceDataRetentionPolicy prunes trace and audit delivery queues", asy
   );
 
   const report = await applyVoiceDataRetentionPolicy({
+    synthetic: true,
     auditDeliveries,
     beforeOrAt: 200,
     scopes: ["auditDeliveries", "traceDeliveries"],
@@ -318,6 +319,7 @@ test("applyVoiceDataRetentionPolicy skips scopes without explicit selectors", as
   );
 
   const report = await applyVoiceDataRetentionPolicy({
+    synthetic: true,
     scopes: ["events", "traces"],
     traces,
   });
@@ -435,7 +437,9 @@ test("evaluateVoiceDataControlEvidence gates compliance data-control surfaces", 
     traces,
   });
 
+  expect(report.zeroRetentionAvailable).toBe(false);
   const assertion = evaluateVoiceDataControlEvidence(report, {
+    requireZeroRetentionAvailable: false,
     maxRetentionDeleted: 1,
     minAuditExportEvents: 1,
     minConfiguredStorage: 2,
@@ -472,80 +476,4 @@ test("createVoiceZeroRetentionPolicy defaults to dry run across all scopes", () 
   expect(policy.dryRun).toBe(true);
   expect(policy.scopes).toContain("traces");
   expect(typeof policy.beforeOrAt).toBe("number");
-});
-
-test("createVoiceDataControlRoutes exposes report audit export and guarded retention apply", async () => {
-  const audit = createVoiceMemoryAuditEventStore();
-  const traces = createVoiceMemoryTraceEventStore();
-  await audit.append(
-    createVoiceAuditEvent({
-      action: "operator.action",
-      at: 100,
-      payload: {
-        email: "ops@example.com",
-        token: "secret-token",
-      },
-      type: "operator.action",
-    }),
-  );
-  await traces.append(
-    createVoiceTraceEvent({
-      at: 100,
-      id: "trace-delete",
-      payload: {},
-      sessionId: "session-a",
-      type: "turn.assistant",
-    }),
-  );
-
-  const routes = createVoiceDataControlRoutes({
-    audit,
-    path: "/data-control",
-    traces,
-  });
-
-  const reportResponse = await routes.handle(
-    new Request(
-      "http://voice.test/data-control.json?beforeOrAt=200&scopes=traces",
-    ),
-  );
-  const report = await reportResponse.json();
-  expect(report.retentionPlan.deletedCount).toBe(1);
-
-  const auditResponse = await routes.handle(
-    new Request("http://voice.test/data-control/audit.md"),
-  );
-  const auditMarkdown = await auditResponse.text();
-  expect(auditMarkdown).not.toContain("ops@example.com");
-  expect(auditMarkdown).not.toContain("secret-token");
-
-  const blocked = await routes.handle(
-    new Request("http://voice.test/data-control/retention/apply", {
-      body: JSON.stringify({
-        beforeOrAt: 200,
-        scopes: "traces",
-      }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    }),
-  );
-  expect(blocked.status).toBe(400);
-  expect((await traces.list()).map((event) => event.id)).toEqual([
-    "trace-delete",
-  ]);
-
-  const applied = await routes.handle(
-    new Request("http://voice.test/data-control/retention/apply", {
-      body: JSON.stringify({
-        beforeOrAt: 200,
-        confirm: "apply-retention-policy",
-        scopes: "traces",
-      }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    }),
-  );
-  expect(applied.status).toBe(200);
-  expect((await applied.json()).deletedCount).toBe(1);
-  expect(await traces.list()).toEqual([]);
 });

@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   buildVoiceAuditTrailReport,
-  createVoiceAuditTrailRoutes,
   createVoiceMemoryAuditEventStore,
   renderVoiceAuditTrailHTML,
   resolveVoiceAuditTrailFilter,
@@ -137,63 +136,4 @@ test("renderVoiceAuditTrailHTML renders event details", async () => {
   expect(html).toContain("provider.call");
   expect(html).toContain("book_meeting");
   expect(html).toContain("operator.action");
-});
-
-test("createVoiceAuditTrailRoutes exposes json and html audit surfaces", async () => {
-  const store = await createAuditStore();
-  const app = createVoiceAuditTrailRoutes({
-    store,
-  });
-
-  const json = await app.handle(
-    new Request("http://localhost/api/voice-audit?type=tool.call"),
-  );
-  expect(json.status).toBe(200);
-  expect(await json.json()).toMatchObject({
-    events: [
-      {
-        type: "tool.call",
-      },
-    ],
-    summary: {
-      total: 1,
-    },
-  });
-
-  const html = await app.handle(new Request("http://localhost/audit"));
-  expect(html.status).toBe(200);
-  expect(html.headers.get("content-type")).toContain("text/html");
-  expect(await html.text()).toContain("Self-hosted evidence");
-});
-
-test("createVoiceAuditTrailRoutes exposes redacted export endpoints", async () => {
-  const store = await createAuditStore();
-  const app = createVoiceAuditTrailRoutes({
-    store,
-    title: "Audit export",
-  });
-
-  const json = await app.handle(
-    new Request("http://localhost/api/voice-audit/export?type=provider.call"),
-  );
-  expect(json.status).toBe(200);
-  const body = await json.json();
-  expect(body.redacted).toBe(true);
-  expect(body.events).toHaveLength(1);
-  expect(JSON.stringify(body)).not.toContain("alex@example.com");
-  expect(JSON.stringify(body)).not.toContain("415-555-1212");
-
-  const markdown = await app.handle(
-    new Request("http://localhost/api/voice-audit/export?format=markdown"),
-  );
-  expect(markdown.headers.get("content-type")).toContain("text/markdown");
-  const markdownText = await markdown.text();
-  expect(markdownText).toContain("# Audit export");
-  expect(markdownText).not.toContain("alex@example.com");
-
-  const html = await app.handle(new Request("http://localhost/audit/export"));
-  expect(html.headers.get("content-type")).toContain("text/html");
-  const htmlText = await html.text();
-  expect(htmlText).toContain("Audit export");
-  expect(htmlText).not.toContain("415-555-1212");
 });

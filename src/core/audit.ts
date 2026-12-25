@@ -213,6 +213,9 @@ export const createVoiceScopedAuditEventStore = <
   store: VoiceAuditEventStore<TEvent>,
   scope: VoiceScopedAuditEventStoreOptions,
 ): VoiceAuditEventStore<TEvent> => {
+  scope = structuredClone(scope);
+  const matches = (e: TEvent) =>
+    filterVoiceAuditEvents([e], scope).length === 1;
   const upstreamFilter = (filter: VoiceAuditEventFilter = {}) => {
     const next = { ...filter };
     delete next.limit;
@@ -246,11 +249,26 @@ export const createVoiceScopedAuditEventStore = <
   });
 
   return {
-    append: (event) => store.append(event),
-    get: (id) => store.get(id),
+    append: async (input) => {
+      const event = structuredClone(input);
+      if (!matches(event as TEvent)) throw Error("Outside scope");
+      if (event.id !== undefined) {
+        const existing = await store.get(event.id);
+        if (existing && !matches(existing)) throw Error("Outside scope");
+      }
+      const result = await store.append(event);
+      if (!matches(result)) throw Error("Outside scope");
+      return structuredClone(result);
+    },
+    get: async (id) => {
+      const event = await store.get(id);
+      return event && event.id === id && matches(event)
+        ? structuredClone(event)
+        : undefined;
+    },
     list: async (filter) =>
       filterVoiceAuditEvents(
-        await store.list(upstreamFilter(filter)),
+        structuredClone(await store.list(upstreamFilter(filter))),
         scopedFilter(filter),
       ),
   };

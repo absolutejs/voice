@@ -21,36 +21,20 @@ import { createVoiceSession } from "./session";
 import { resolveTurnDetectionConfig } from "./turnProfiles";
 import { applyVoiceProfileSwitchGuard } from "./profileSwitchRecommendation";
 import { createVoiceAssistantHealthRoutes } from "./assistantHealth";
-import { createVoiceAuditDeliveryRoutes } from "./auditDeliveryRoutes";
-import { createVoiceAuditTrailRoutes } from "./auditRoutes";
 import { createVoiceBargeInRoutes } from "./bargeInRoutes";
 import { createVoiceBrowserCallProfileRoutes } from "./browserCallProfiles";
 import { createVoiceBrowserMediaRoutes } from "./browserMediaRoutes";
-import { createVoiceCallDebuggerRoutes } from "./callDebugger";
 import { createVoiceCampaignRoutes } from "./campaign";
 import { createVoiceCompetitiveCoverageRoutes } from "./competitiveCoverage";
-import { createVoiceDataControlRoutes } from "./dataControl";
-import { createVoiceDeliveryRuntimeRoutes } from "./deliveryRuntime";
-import { createVoiceDeliverySinkRoutes } from "./deliverySinkRoutes";
 import { createVoiceDemoReadyRoutes } from "./demoReadyRoutes";
-import { createVoiceDiagnosticsRoutes } from "./diagnosticsRoutes";
 import { createVoiceEvalRoutes } from "./evalRoutes";
 import { createVoiceGuardrailRoutes } from "./guardrails";
 import { createVoiceHandoffHealthRoutes } from "./handoffHealth";
-import { createVoiceHTMXDashboardRoutes } from "./htmxDashboardRoutes";
-import { createVoiceIncidentBundleRoutes } from "./incidentBundle";
-import { createVoiceIncidentTimelineRoutes } from "./incidentTimeline";
 import { createVoiceLiveLatencyRoutes } from "./liveLatency";
-import { createVoiceLiveOpsRoutes } from "./liveOps";
 import { createVoiceMediaPipelineRoutes } from "./mediaPipelineRoutes";
 import { createVoiceLiveMonitorRoutes } from "./monitor";
-import {
-  createVoiceObservabilityExportReplayRoutes,
-  createVoiceObservabilityExportRoutes,
-} from "./observabilityExport";
 import { createVoiceOperationalStatusRoutes } from "./operationalStatus";
 import { createVoiceOperationsRecordRoutes } from "./operationsRecord";
-import { createVoiceOpsActionAuditRoutes } from "./opsActionAuditRoutes";
 import { createVoiceOpsConsoleRoutes } from "./opsConsoleRoutes";
 import { createVoiceOpsRecoveryRoutes } from "./opsRecovery";
 import { createVoiceOpsStatusRoutes } from "./opsStatusRoutes";
@@ -58,7 +42,6 @@ import { createVoiceOpsWebhookReceiverRoutes } from "./opsWebhook";
 import { createVoiceOutcomeContractRoutes } from "./outcomeContract";
 import { createVoicePhoneAgentProductionSmokeRoutes } from "./phoneAgentProductionSmoke";
 import { createVoicePlatformCoverageRoutes } from "./platformCoverage";
-import { createVoicePostCallAnalysisRoutes } from "./postCallAnalysis";
 import { createVoiceProductionReadinessRoutes } from "./productionReadiness";
 import {
   createVoiceProfileSwitchLiveDecisionRoutes,
@@ -74,7 +57,6 @@ import {
   createVoiceRealCallProfileRecoveryActionRoutes,
 } from "./proofTrends";
 import { createVoiceProviderCapabilityRoutes } from "./providerCapabilities";
-import { createVoiceProviderDecisionTraceRoutes } from "./providerDecisionTraces";
 import { createVoiceProviderHealthRoutes } from "./providerHealth";
 import { createVoiceProviderOrchestrationRoutes } from "./providerOrchestration";
 import { createVoiceProviderSloRoutes } from "./providerSlo";
@@ -87,12 +69,6 @@ import {
   createVoiceReconnectProofRoutes,
 } from "./reconnectContract";
 import { createVoiceResilienceRoutes } from "./resilienceRoutes";
-import { createVoiceSessionObservabilityRoutes } from "./sessionObservability";
-import {
-  createVoiceSessionListRoutes,
-  createVoiceSessionReplayRoutes,
-} from "./sessionReplay";
-import { createVoiceSessionSnapshotRoutes } from "./sessionSnapshot";
 import { createVoiceSimulationSuiteRoutes } from "./simulationSuite";
 import {
   createVoiceSloCalibrationRoutes,
@@ -103,8 +79,6 @@ import { createVoiceTelephonyWebhookSecurityRoutes } from "../telephony/security
 import { createVoiceTelephonyMediaRoutes } from "./telephonyMediaRoutes";
 import { createVoiceTelephonyWebhookRoutes } from "./telephonyOutcome";
 import { createVoiceToolContractRoutes } from "./toolContract";
-import { createVoiceTraceDeliveryRoutes } from "./traceDeliveryRoutes";
-import { createVoiceTraceTimelineRoutes } from "./traceTimeline";
 import { createVoiceTurnLatencyRoutes } from "./turnLatency";
 import { createVoiceTurnQualityRoutes } from "./turnQuality";
 import {
@@ -1230,12 +1204,6 @@ export const voice = <
       config.assistantHealth,
       createVoiceAssistantHealthRoutes,
     );
-    app = mountSurface(
-      app,
-      config.auditDelivery,
-      createVoiceAuditDeliveryRoutes,
-    );
-    app = mountSurface(app, config.auditTrail, createVoiceAuditTrailRoutes);
     app = mountSurface(app, config.bargeIn, createVoiceBargeInRoutes);
     app = mountSurface(
       app,
@@ -1243,43 +1211,19 @@ export const voice = <
       createVoiceBrowserCallProfileRoutes,
     );
     app = mountSurface(app, config.browserMedia, createVoiceBrowserMediaRoutes);
-    app = mountSurface(app, config.callDebugger, createVoiceCallDebuggerRoutes);
     app = mountSurface(app, config.campaign, createVoiceCampaignRoutes);
     app = mountSurface(
       app,
       config.competitiveCoverage,
       createVoiceCompetitiveCoverageRoutes,
     );
-    app = mountSurface(app, config.dataControl, createVoiceDataControlRoutes);
-    app = mountSurface(
-      app,
-      config.deliveryRuntime,
-      createVoiceDeliveryRuntimeRoutes,
-    );
-    app = mountSurface(app, config.deliverySink, createVoiceDeliverySinkRoutes);
     app = mountSurface(app, config.demoReady, createVoiceDemoReadyRoutes);
-    app = mountSurface(app, config.diagnostics, createVoiceDiagnosticsRoutes);
     app = mountSurface(app, config.eval, createVoiceEvalRoutes);
     app = mountSurface(app, config.guardrail, createVoiceGuardrailRoutes);
     app = mountSurface(
       app,
       config.handoffHealth,
       createVoiceHandoffHealthRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.htmxDashboard,
-      createVoiceHTMXDashboardRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.incidentBundle,
-      createVoiceIncidentBundleRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.incidentTimeline,
-      createVoiceIncidentTimelineRoutes,
     );
     app = mountSurface(app, config.liveLatency, createVoiceLiveLatencyRoutes);
     app = mountSurface(app, config.liveMonitor, (options) =>
@@ -1288,7 +1232,6 @@ export const voice = <
         synthetic: true,
       }),
     );
-    app = mountSurface(app, config.liveOpsConsole, createVoiceLiveOpsRoutes);
     app = mountSurface(
       app,
       config.mediaPipeline,
@@ -1302,16 +1245,6 @@ export const voice = <
     );
     app = mountSurface(
       app,
-      config.observabilityExport,
-      createVoiceObservabilityExportRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.observabilityExportReplay,
-      createVoiceObservabilityExportReplayRoutes,
-    );
-    app = mountSurface(
-      app,
       config.operationalStatus,
       createVoiceOperationalStatusRoutes,
     );
@@ -1319,11 +1252,6 @@ export const voice = <
       app,
       config.operationsRecord,
       createVoiceOperationsRecordRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.opsActionAudit,
-      createVoiceOpsActionAuditRoutes,
     );
     app = mountSurface(app, config.opsConsole, createVoiceOpsConsoleRoutes);
     app = mountSurface(app, config.opsRecovery, createVoiceOpsRecoveryRoutes);
@@ -1347,11 +1275,6 @@ export const voice = <
       app,
       config.platformCoverage,
       createVoicePlatformCoverageRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.postCallAnalysis,
-      createVoicePostCallAnalysisRoutes,
     );
     app = mountSurface(
       app,
@@ -1389,11 +1312,6 @@ export const voice = <
       app,
       config.providerContractMatrix,
       createVoiceProviderContractMatrixRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.providerDecisionTrace,
-      createVoiceProviderDecisionTraceRoutes,
     );
     app = mountSurface(
       app,
@@ -1443,22 +1361,6 @@ export const voice = <
       createVoiceReconnectProofRoutes,
     );
     app = mountSurface(app, config.resilience, createVoiceResilienceRoutes);
-    app = mountSurface(app, config.sessionList, createVoiceSessionListRoutes);
-    app = mountSurface(
-      app,
-      config.sessionObservability,
-      createVoiceSessionObservabilityRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.sessionReplay,
-      createVoiceSessionReplayRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.sessionSnapshot,
-      createVoiceSessionSnapshotRoutes,
-    );
     app = mountSurface(
       app,
       config.simulationSuite,
@@ -1495,16 +1397,6 @@ export const voice = <
       createVoiceTelephonyWebhookSecurityRoutes,
     );
     app = mountSurface(app, config.toolContract, createVoiceToolContractRoutes);
-    app = mountSurface(
-      app,
-      config.traceDelivery,
-      createVoiceTraceDeliveryRoutes,
-    );
-    app = mountSurface(
-      app,
-      config.traceTimeline,
-      createVoiceTraceTimelineRoutes,
-    );
     app = mountSurface(app, config.turnLatency, createVoiceTurnLatencyRoutes);
     app = mountSurface(app, config.turnQuality, createVoiceTurnQualityRoutes);
 

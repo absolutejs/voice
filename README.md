@@ -1,4 +1,5 @@
 # `@absolutejs/voice`
+> [Voice 0.12 diagnostics](#voice-012-diagnostics) supersedes earlier diagnostic, route, sink and retention examples. Legacy export endpoints and workers have been removed.
 > [Voice 0.11 caller memory and history](#voice-011-caller-memory-and-history) replaces the legacy history and retrieval examples.
 > [Voice 0.10 routing cutover](#voice-010-routing-cutover) is required for live speech routing and assistant models.
 > [Voice 0.9 provider cutover](#voice-09-provider-cutover) is required before using vendor adapters.
@@ -415,7 +416,6 @@ Use this checklist when a buyer asks, "How do I know this replaces a hosted voic
 | Can I prove provider fallback and latency?           | provider contract matrix, provider status UI, `/turn-latency`, `/live-latency`                                     | Provider choice, fallback behavior, server turn timing, browser p50/p95 timing                     |
 | Can operators intervene safely?                      | live-ops routes, action center, ops action audit routes, operations record                                         | Pause/resume/takeover, injected instructions, operator action audit trail                          |
 | Can I run outbound campaigns?                        | `/voice/campaigns`, `/voice/campaigns/observability`, `/api/voice/campaigns/readiness-proof`                       | Recipient import evidence, consent/dedupe checks, scheduling policy, worker-safe attempts          |
-| Can I handle post-call workflow?                     | `createVoicePostCallAnalysisRoutes(...)`, reviews, tasks, integration events, outcome contracts, operations record | Extracted-field proof, task creation, webhook/sink delivery, matched session proof                 |
 | Can I keep data in my infrastructure?                | `/data-control`, `/data-control/audit.md`, retention dry-run/apply routes                                          | Customer-owned storage, redaction, audit export, guarded deletion, zero-retention planning         |
 | Can I prove release readiness?                       | `/production-readiness`, `/ops-recovery`, delivery runtime, readiness profiles                                     | Deploy gates for session health, audits, delivery queues, provider/campaign/phone proof            |
 
@@ -429,36 +429,6 @@ For a demo, the fastest convincing path is:
 
 If those five surfaces are green and linked, the buyer can see the core difference from Vapi-style hosted orchestration: the operational proof lives inside the app, not in a vendor dashboard.
 
-## Post-Call Analysis Proof
-
-Use `createVoicePostCallAnalysisRoutes(...)` when the hosted-platform feature you need is call analysis plus follow-up proof. It validates that required extracted fields exist, expected ops tasks were created, integration/webhook events delivered, and the report links back to `/voice-operations/:sessionId`.
-
-```ts
-import { createVoicePostCallAnalysisRoutes } from "@absolutejs/voice";
-
-app.use(
-  createVoicePostCallAnalysisRoutes({
-    path: "/api/voice/post-call-analysis",
-    operationRecordBasePath: "/voice-operations/:sessionId",
-    reviews: runtime.reviews,
-    tasks: runtime.tasks,
-    integrationEvents: runtime.events,
-    source: ({ reviewId, sessionId }) => ({
-      reviewId,
-      sessionId,
-      // Use your own extractor output here, for example fields persisted from an LLM/tool result.
-      extractedFields: loadExtractedPostCallFields(reviewId ?? sessionId),
-    }),
-    fields: [
-      { path: "review.postCall.target", label: "customer target" },
-      { path: "customerId" },
-      { path: "category" },
-    ],
-    requiredTaskKinds: ["support-triage"],
-    requireDeliveredIntegrationEvent: true,
-  }),
-);
-```
 
 ## Guardrails
 
@@ -984,115 +954,7 @@ The production shape is:
 4. Mount trace timelines, operations records, production readiness, and data-control routes.
 5. Gate release with the `meeting-recorder` readiness profile so reconnect, barge-in/interruption, provider routing, latency, and session-health proof stay visible.
 
-```ts
-import { Elysia } from "elysia";
-import {
-  createVoiceDataControlRoutes,
-  createVoiceFileRuntimeStorage,
-  createVoiceOperationsRecordRoutes,
-  createVoiceProductionReadinessRoutes,
-  createVoiceReadinessProfile,
-  createVoiceTraceTimelineRoutes,
-  voice,
-  voiceComplianceRedactionDefaults,
-} from "@absolutejs/voice";
-import { deepgram } from "@absolutejs/voice-deepgram";
 
-const runtime = createVoiceFileRuntimeStorage({
-  directory: ".voice-runtime/meeting-recorder",
-});
-
-const app = new Elysia()
-  .use(
-    voice({
-      path: "/voice/meeting-recorder",
-      preset: "reliability",
-      session: runtime.session,
-      stt: deepgram({
-        apiKey: process.env.DEEPGRAM_API_KEY!,
-        model: "flux-general-en",
-      }),
-      trace: runtime.traces,
-      async onTurn({ turn }) {
-        return {
-          assistantText: "",
-          metadata: {
-            recorder: true,
-            transcript: turn.text,
-          },
-        };
-      },
-      onComplete: async () => {},
-      ops: {
-        events: runtime.events,
-        reviews: runtime.reviews,
-        tasks: runtime.tasks,
-        buildReview: ({ session }) => ({
-          errors: [],
-          latencyBreakdown: [],
-          notes: ["Generated by the self-hosted meeting recorder path."],
-          postCall: {
-            label: "Meeting summary",
-            recommendedAction: "Review the transcript and share action items.",
-            summary: "Review transcript, decisions, and follow-up owners.",
-          },
-          summary: {
-            outcome: "completed",
-            pass: true,
-            turnCount: session.turns.length,
-          },
-          title: `Meeting recorder review for ${session.id}`,
-          timeline: [],
-          transcript: {
-            actual: session.turns
-              .map((turn) => turn.text)
-              .filter(Boolean)
-              .join("\n"),
-          },
-        }),
-      },
-    }),
-  )
-  .use(
-    createVoiceTraceTimelineRoutes({
-      htmlPath: "/traces",
-      path: "/api/voice-traces",
-      store: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceOperationsRecordRoutes({
-      htmlPath: "/voice-operations/:sessionId",
-      integrationEvents: runtime.events,
-      path: "/api/voice-operations/:sessionId",
-      reviews: runtime.reviews,
-      store: runtime.traces,
-      tasks: runtime.tasks,
-    }),
-  )
-  .use(
-    createVoiceDataControlRoutes({
-      ...runtime,
-      audit: runtime.audit,
-      auditDeliveries: runtime.auditDeliveries,
-      redact: voiceComplianceRedactionDefaults,
-      traceDeliveries: runtime.traceDeliveries,
-    }),
-  )
-  .use(
-    createVoiceProductionReadinessRoutes({
-      ...createVoiceReadinessProfile("meeting-recorder", {
-        explain: true,
-      }),
-      links: {
-        dataControl: "/data-control",
-        operationsRecords: "/voice-operations/:sessionId",
-        traces: "/traces",
-      },
-      store: runtime.traces,
-    }),
-  );
-```
 
 The UI should show a clear recording button, elapsed time, live transcript, reconnect state, recording status, a stop/finalize action, and links to `/voice-operations/:sessionId`, `/traces`, `/production-readiness`, and `/data-control`. Use `useVoiceStream(...)`, `useVoiceController(...)`, `createVoiceStream(...)`, `VoiceStreamService`, or the HTML/HTMX client helpers depending on the framework; the route and trace/review stores stay the same.
 
@@ -1112,108 +974,7 @@ The production shape is:
 4. Mount data-control routes for redacted audit export, retention dry-runs, guarded deletion, zero-retention planning, and provider-key recommendations.
 5. Make audit evidence, recent retention-policy evidence, and audit/trace delivery health part of production readiness.
 
-```ts
-import { Elysia } from "elysia";
-import {
-  applyVoiceDataRetentionPolicy,
-  buildVoiceDataRetentionPlan,
-  createVoiceAuditLogger,
-  createVoiceDataControlRoutes,
-  createVoiceOperationsRecordRoutes,
-  createVoicePostgresRuntimeStorage,
-  createVoiceProductionReadinessRoutes,
-  createVoiceZeroRetentionPolicy,
-  exportVoiceAuditTrail,
-  renderVoiceAuditMarkdown,
-  voiceComplianceRedactionDefaults,
-} from "@absolutejs/voice";
 
-const runtime = createVoicePostgresRuntimeStorage({
-  connectionString: process.env.DATABASE_URL!,
-  schemaName: "voice_ops",
-  tablePrefix: "sensitive",
-});
-
-const audit = createVoiceAuditLogger(runtime.audit);
-
-const app = new Elysia()
-  .use(
-    createVoiceDataControlRoutes({
-      ...runtime,
-      audit: runtime.audit,
-      auditDeliveries: runtime.auditDeliveries,
-      path: "/data-control",
-      redact: voiceComplianceRedactionDefaults,
-      title: "Sensitive Voice Data Control",
-      traceDeliveries: runtime.traceDeliveries,
-    }),
-  )
-  .use(
-    createVoiceOperationsRecordRoutes({
-      audit: runtime.audit,
-      htmlPath: "/voice-operations/:sessionId",
-      integrationEvents: runtime.events,
-      path: "/api/voice-operations/:sessionId",
-      reviews: runtime.reviews,
-      store: runtime.traces,
-      tasks: runtime.tasks,
-    }),
-  )
-  .use(
-    createVoiceProductionReadinessRoutes({
-      audit: {
-        require: [
-          { type: "provider.call" },
-          { type: "operator.action" },
-          { type: "retention.policy", maxAgeMs: 7 * 24 * 60 * 60 * 1000 },
-        ],
-        store: runtime.audit,
-      },
-      auditDeliveries: runtime.auditDeliveries,
-      links: {
-        audit: "/audit",
-        auditDeliveries: "/audit/deliveries",
-        dataControl: "/data-control",
-        operationsRecords: "/voice-operations/:sessionId",
-        traceDeliveries: "/traces/deliveries",
-      },
-      store: runtime.traces,
-      traceDeliveries: runtime.traceDeliveries,
-    }),
-  );
-
-await audit.operatorAction({
-  action: "retention.policy.reviewed",
-  actor: { id: "ops-admin", type: "operator" },
-  outcome: "ok",
-  resource: { id: "zero-retention-policy", type: "voice.retention" },
-});
-
-const zeroRetentionPolicy = createVoiceZeroRetentionPolicy({
-  ...runtime,
-  audit: runtime.audit,
-  auditDeliveries: runtime.auditDeliveries,
-  traceDeliveries: runtime.traceDeliveries,
-});
-
-const retentionPlan = await buildVoiceDataRetentionPlan(zeroRetentionPolicy);
-
-if (retentionPlan.deletedCount > 0) {
-  await applyVoiceDataRetentionPolicy({
-    ...zeroRetentionPolicy,
-    dryRun: false,
-  });
-}
-
-const auditExport = await exportVoiceAuditTrail({
-  redact: voiceComplianceRedactionDefaults,
-  store: runtime.audit,
-});
-
-const redactedAuditMarkdown = renderVoiceAuditMarkdown(auditExport.events, {
-  title: "Sensitive Voice Audit Export",
-});
-```
 
 For the actual agent or squad, pass the same `audit` logger into `createVoiceAgent(...)`, `createVoiceAgentSquad(...)`, or `createVoiceAssistant(...)` with explicit `auditProvider` and `auditModel` labels. That makes provider usage and tool execution visible in `/data-control/audit.md`, `/audit`, readiness checks, and operations records.
 
@@ -1329,68 +1090,7 @@ Use these paths when you want the smallest useful setup that still proves the ap
 
 ### Browser Agent In 10 Minutes
 
-```ts
-import { Elysia } from "elysia";
-import {
-  createVoiceFileRuntimeStorage,
-  createVoiceOperationsRecordRoutes,
-  createVoiceOpsStatusRoutes,
-  createVoiceProductionReadinessRoutes,
-  createVoiceTraceTimelineRoutes,
-  voice,
-} from "@absolutejs/voice";
-import { deepgram } from "@absolutejs/voice-deepgram";
 
-const runtime = createVoiceFileRuntimeStorage({
-  directory: ".voice-runtime/support",
-});
-
-export const app = new Elysia()
-  .use(
-    voice({
-      path: "/voice",
-      session: runtime.session,
-      trace: runtime.traces,
-      stt: deepgram({ apiKey: process.env.DEEPGRAM_API_KEY! }),
-      async onTurn({ turn }) {
-        return { assistantText: `I heard: ${turn.text}` };
-      },
-      onComplete: async () => {},
-    }),
-  )
-  .use(
-    createVoiceOpsStatusRoutes({
-      path: "/api/voice/ops-status",
-      store: runtime.traces,
-      sttProviders: ["deepgram"],
-    }),
-  )
-  .use(
-    createVoiceTraceTimelineRoutes({
-      htmlPath: "/traces",
-      path: "/api/voice-traces",
-      store: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceOperationsRecordRoutes({
-      audit: runtime.audit,
-      htmlPath: "/voice-operations/:sessionId",
-      path: "/api/voice-operations/:sessionId",
-      store: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceProductionReadinessRoutes({
-      links: {
-        operationsRecords: "/voice-operations/:sessionId",
-      },
-      path: "/api/production-readiness",
-      htmlPath: "/production-readiness",
-      store: runtime.traces,
-    }),
-  );
-```
 
 After one browser call, open:
 
@@ -1555,86 +1255,7 @@ const app = new Elysia().use(
 
 Once the basic route works, mount the proof routes you need. These give you the self-hosted operational surfaces that hosted platforms usually make mandatory, without forcing a bundled app kit:
 
-```ts
-import {
-  createVoiceAuditDeliveryRoutes,
-  createVoiceDemoReadyRoutes,
-  createVoiceFileRuntimeStorage,
-  createVoiceLiveLatencyRoutes,
-  createVoiceOpsStatusRoutes,
-  createVoiceProductionReadinessRoutes,
-  createVoiceTraceDeliveryRoutes,
-  createVoiceTraceTimelineRoutes,
-  createVoiceTurnLatencyRoutes,
-  createVoiceTurnQualityRoutes,
-} from "@absolutejs/voice";
 
-const runtime = createVoiceFileRuntimeStorage({
-  directory: ".voice-runtime/support",
-});
-
-app
-  .use(
-    createVoiceOpsStatusRoutes({
-      store: runtime.traces,
-      llmProviders: ["openai", "anthropic", "gemini"],
-      sttProviders: ["deepgram", "assemblyai"],
-    }),
-  )
-  .use(
-    createVoiceTurnLatencyRoutes({
-      htmlPath: "/turn-latency",
-      path: "/api/turn-latency",
-      store: runtime.session,
-      traceStore: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceLiveLatencyRoutes({
-      htmlPath: "/live-latency",
-      path: "/api/live-latency",
-      store: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceTurnQualityRoutes({
-      htmlPath: "/turn-quality",
-      path: "/api/turn-quality",
-      store: runtime.session,
-    }),
-  )
-  .use(
-    createVoiceTraceTimelineRoutes({
-      htmlPath: "/traces",
-      path: "/api/voice-traces",
-      store: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceProductionReadinessRoutes({
-      audit: runtime.audit,
-      auditDeliveries: runtime.auditDeliveries,
-      htmlPath: "/production-readiness",
-      path: "/api/production-readiness",
-      store: runtime.traces,
-      traceDeliveries: runtime.traceDeliveries,
-    }),
-  )
-  .use(
-    createVoiceAuditDeliveryRoutes({
-      htmlPath: "/audit/deliveries",
-      path: "/api/voice-audit-deliveries",
-      store: runtime.auditDeliveries,
-    }),
-  )
-  .use(
-    createVoiceTraceDeliveryRoutes({
-      htmlPath: "/traces/deliveries",
-      path: "/api/voice-trace-deliveries",
-      store: runtime.traceDeliveries,
-    }),
-  );
-```
 
 Recommended proof routes:
 
@@ -1955,129 +1576,6 @@ app.use(
 The profile helper intentionally does not mount routes, create storage, start workers, or prescribe a deploy workflow. It only returns readiness options so teams can standardize defaults while keeping control over proof sources and route mounting.
 
 Pass `explain: true` when the readiness JSON and HTML should describe the selected profile, its purpose, and which expected proof surfaces are configured or still missing. This is useful for customer demos and internal release reviews where the readiness URL needs to explain what it certifies without sending people to docs.
-
-## Delivery Runtime Presets
-
-Use `createVoiceDeliveryRuntimePresetConfig(...)` when you want one primitive to create paired audit and trace delivery workers for the same target. The preset returns a normal `VoiceDeliveryRuntimeConfig`, so you can still inspect or override worker options before passing it to `createVoiceDeliveryRuntime(...)`.
-
-### File Delivery
-
-Use file delivery for local demos, dev environments, or self-hosted deployments that collect exports from disk.
-
-```ts
-import {
-  createVoiceDeliveryRuntime,
-  createVoiceDeliveryRuntimePresetConfig,
-  createVoiceDeliveryRuntimeRoutes,
-  createVoiceFileRuntimeStorage,
-} from "@absolutejs/voice";
-
-const runtimeStorage = createVoiceFileRuntimeStorage({
-  directory: ".voice-runtime/support",
-});
-
-const deliveryRuntime = createVoiceDeliveryRuntime(
-  createVoiceDeliveryRuntimePresetConfig({
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    directory: ".voice-runtime/support/delivery-exports",
-    leases: createLeaseCoordinator(),
-    mode: "file",
-    traceDeliveries: runtimeStorage.traceDeliveries,
-  }),
-);
-
-app.use(
-  createVoiceDeliveryRuntimeRoutes({
-    runtime: deliveryRuntime,
-  }),
-);
-```
-
-### Webhook Delivery
-
-Use webhook delivery when audit and trace exports should go to your own ingestion service, SIEM bridge, warehouse collector, or internal ops backend. The built-in HTTP sinks support retries, optional HMAC signing, custom headers, timeouts, and custom envelope bodies.
-
-```ts
-const deliveryRuntime = createVoiceDeliveryRuntime(
-  createVoiceDeliveryRuntimePresetConfig({
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    auditSinkId: "support-audit-webhook",
-    body: {
-      audit: ({ events }) => ({
-        eventCount: events.length,
-        events,
-        source: "support-app",
-        surface: "audit-deliveries",
-      }),
-      trace: ({ events }) => ({
-        eventCount: events.length,
-        events,
-        source: "support-app",
-        surface: "trace-deliveries",
-      }),
-    },
-    failures: {
-      maxFailures: 3,
-    },
-    leases: {
-      audit: createLeaseCoordinator(),
-      trace: createLeaseCoordinator(),
-    },
-    mode: "webhook",
-    signingSecret: process.env.VOICE_DELIVERY_WEBHOOK_SECRET,
-    traceDeliveries: runtimeStorage.traceDeliveries,
-    traceSinkId: "support-trace-webhook",
-    url: process.env.VOICE_DELIVERY_WEBHOOK_URL!,
-  }),
-);
-```
-
-### S3 Delivery
-
-Use S3 delivery when exports should land directly in object storage through Bun's native S3 client. Set `bucket` and `keyPrefix`; the preset writes audit and trace exports under separate prefixes.
-
-```ts
-const deliveryRuntime = createVoiceDeliveryRuntime(
-  createVoiceDeliveryRuntimePresetConfig({
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    auditSinkId: "support-audit-s3",
-    bucket: process.env.VOICE_DELIVERY_S3_BUCKET,
-    failures: {
-      maxFailures: 3,
-    },
-    keyPrefix: "support/voice-deliveries",
-    leases: {
-      audit: createLeaseCoordinator(),
-      trace: createLeaseCoordinator(),
-    },
-    mode: "s3",
-    traceDeliveries: runtimeStorage.traceDeliveries,
-    traceSinkId: "support-trace-s3",
-  }),
-);
-```
-
-Mount `createVoiceDeliveryRuntimeRoutes({ runtime: deliveryRuntime })` to expose:
-
-- `/api/voice-delivery-runtime`: combined audit and trace worker summary.
-- `/api/voice-delivery-runtime/tick`: manual tick for both workers.
-- `/delivery-runtime`: HTML worker control plane.
-
-Pass the same runtime to production readiness so failed, dead-lettered, or pending export queues become deploy-blocking evidence:
-
-```ts
-app.use(
-  createVoiceProductionReadinessRoutes({
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    deliveryRuntime,
-    links: {
-      deliveryRuntime: "/delivery-runtime",
-    },
-    store: runtimeStorage.traces,
-    traceDeliveries: runtimeStorage.traceDeliveries,
-  }),
-);
-```
 
 ## Simulation Suite Path
 
@@ -2416,7 +1914,6 @@ For custom elements:
 
 ### Call Debugger Launch Widgets
 
-Mount `createVoiceCallDebuggerRoutes(...)` on the server, then expose a small framework-native launcher anywhere operators or developers need the latest support artifact. The launcher opens the full debugger with session snapshot, operations record, failure replay, provider path, transcript, user-heard output, linked artifacts, and incident markdown.
 
 React:
 
@@ -2532,37 +2029,6 @@ HTML or HTMX:
 </script>
 ```
 
-## Delivery Runtime Widgets
-
-After mounting `createVoiceDeliveryRuntimeRoutes(...)`, apps can expose audit and trace worker health through the same framework-native primitives:
-
-```tsx
-import { VoiceDeliveryRuntime } from "@absolutejs/voice/react";
-
-export function DeliveryWorkers() {
-  return <VoiceDeliveryRuntime intervalMs={5000} />;
-}
-```
-
-The widget includes operator actions by default: `Tick workers` drains pending/failed deliveries, and `Requeue dead letters` moves reviewed dead-lettered audit/trace deliveries back into the live queues. Pass `includeActions={false}` when you only want a read-only status card.
-
-```ts
-import { VoiceDeliveryRuntime } from "@absolutejs/voice/vue";
-import { createVoiceDeliveryRuntime } from "@absolutejs/voice/svelte";
-import { VoiceDeliveryRuntimeService } from "@absolutejs/voice/angular";
-```
-
-For HTML or HTMX pages:
-
-```html
-<absolute-voice-delivery-runtime
-  interval-ms="5000"
-></absolute-voice-delivery-runtime>
-<script type="module">
-  import { defineVoiceDeliveryRuntimeElement } from "@absolutejs/voice/client";
-  defineVoiceDeliveryRuntimeElement();
-</script>
-```
 
 ## Voice Ops Action Center
 
@@ -2583,18 +2049,8 @@ export function OperatorPanel() {
 }
 ```
 
-Mount `createVoiceOpsActionAuditRoutes(...)` to make every action-center click auditable. The client posts successful and failed action results to `/api/voice/ops-actions/audit` by default, and the route records both `operator.action` audit events and `operator.action` trace events.
 
-```ts
-import { createVoiceOpsActionAuditRoutes } from "@absolutejs/voice";
 
-app.use(
-  createVoiceOpsActionAuditRoutes({
-    audit: runtimeStorage.audit,
-    trace: runtimeStorage.traces,
-  }),
-);
-```
 
 The same route exposes `GET /api/voice/ops-actions/history` and `/voice/ops-actions` so apps can show recent operator actions beside the action center. For HTML or HTMX pages, use `mountVoiceOpsActionHistory(...)` from `@absolutejs/voice/client`.
 
@@ -2629,39 +2085,7 @@ Use live-ops primitives when an operator needs to intervene during an active ses
 
 Mount the live-ops control routes beside your voice route:
 
-```ts
-import {
-  createVoiceLiveOpsRoutes,
-  createVoiceMemoryLiveOpsControlStore,
-  voice,
-} from "@absolutejs/voice";
-import { deepgram } from "@absolutejs/voice-deepgram";
 
-const liveOps = createVoiceMemoryLiveOpsControlStore();
-
-app
-  .use(
-    createVoiceLiveOpsRoutes({
-      audit: runtimeStorage.audit,
-      store: liveOps,
-      trace: runtimeStorage.traces,
-    }),
-  )
-  .use(
-    voice({
-      path: "/voice",
-      liveOps: {
-        getControl: (sessionId) => liveOps.get(sessionId),
-      },
-      session: runtimeStorage.session,
-      stt: deepgram({ apiKey: process.env.DEEPGRAM_API_KEY! }),
-      async onTurn({ turn }) {
-        return { assistantText: `I heard: ${turn.text}` };
-      },
-      onComplete: async () => {},
-    }),
-  );
-```
 
 The default route accepts `POST /api/voice/live-ops/action`:
 
@@ -3061,150 +2485,12 @@ if (!report.pass) {
 
 Use trace stores when you want every call to be inspectable outside a hosted platform. Trace events are append-only records for model passes, tool calls, handoffs, agent results, call lifecycle, turn timing, errors, and cost telemetry.
 
-```ts
-import {
-  buildVoiceTraceReplay,
-  buildVoiceAuditExport,
-  createVoiceAuditHTTPSink,
-  createVoiceAuditLogger,
-  createVoiceAuditSinkDeliveryWorker,
-  createVoiceAuditSinkStore,
-  createVoiceAuditTrailRoutes,
-  createVoiceAgent,
-  createVoiceFileRuntimeStorage,
-  createVoiceRedisTaskLeaseCoordinator,
-  createVoiceTraceDeliveryRoutes,
-  createVoiceTraceHTTPSink,
-  createVoiceTraceSinkStore,
-  createVoiceTraceSinkDeliveryWorker,
-  buildVoiceDataRetentionPlan,
-  exportVoiceTrace,
-  applyVoiceDataRetentionPolicy,
-  pruneVoiceTraceEvents,
-  voice,
-} from "@absolutejs/voice";
-import { deepgram } from "@absolutejs/voice-deepgram";
 
-const runtimeStorage = createVoiceFileRuntimeStorage({
-  directory: ".voice-runtime/support",
-});
-const redisLeases = createVoiceRedisTaskLeaseCoordinator({
-  url: process.env.REDIS_URL,
-});
-const auditStore = createVoiceAuditSinkStore({
-  store: runtimeStorage.audit,
-  deliveryQueue: runtimeStorage.auditDeliveries,
-  sinks: [
-    createVoiceAuditHTTPSink({
-      id: "security-warehouse",
-      signingSecret: process.env.VOICE_AUDIT_SINK_SECRET,
-      url: process.env.VOICE_AUDIT_SINK_URL!,
-    }),
-  ],
-});
-const audit = createVoiceAuditLogger(auditStore);
-const auditSinkWorker = createVoiceAuditSinkDeliveryWorker({
-  deliveries: runtimeStorage.auditDeliveries,
-  leases: redisLeases,
-  sinks: [
-    createVoiceAuditHTTPSink({
-      id: "security-warehouse",
-      signingSecret: process.env.VOICE_AUDIT_SINK_SECRET,
-      url: process.env.VOICE_AUDIT_SINK_URL!,
-    }),
-  ],
-  workerId: "audit-sink-worker",
-});
-const trace = createVoiceTraceSinkStore({
-  store: runtimeStorage.traces,
-  deliveryQueue: runtimeStorage.traceDeliveries,
-  redact: true,
-  sinks: [
-    createVoiceTraceHTTPSink({
-      id: "warehouse",
-      url: process.env.TRACE_WAREHOUSE_URL!,
-    }),
-  ],
-});
-const traceSinkWorker = createVoiceTraceSinkDeliveryWorker({
-  deliveries: runtimeStorage.traceDeliveries,
-  leases: redisLeases,
-  redact: true,
-  sinks: [
-    createVoiceTraceHTTPSink({
-      id: "warehouse",
-      url: process.env.TRACE_WAREHOUSE_URL!,
-    }),
-  ],
-  workerId: "trace-sink-worker",
-});
-
-const supportAgent = createVoiceAgent({
-  id: "support",
-  audit,
-  auditProvider: "openai",
-  auditModel: "gpt-4.1",
-  trace,
-  model: {
-    async generate() {
-      return { assistantText: "How can I help?" };
-    },
-  },
-});
-
-voice({
-  path: "/voice",
-  session: runtimeStorage.session,
-  stt: deepgram({ apiKey: process.env.DEEPGRAM_API_KEY! }),
-  trace,
-  onTurn: supportAgent.onTurn,
-  onComplete: async () => {},
-});
-app.use(
-  createVoiceAuditTrailRoutes({
-    store: runtimeStorage.audit,
-  }),
-);
-app.use(
-  createVoiceTraceDeliveryRoutes({
-    store: runtimeStorage.traceDeliveries,
-    worker: traceSinkWorker,
-  }),
-);
-
-const replay = await exportVoiceTrace({
-  store: runtimeStorage.traces,
-  filter: {
-    sessionId: "session-123",
-  },
-});
-
-const report = buildVoiceTraceReplay(replay.events, {
-  redact: true,
-  title: "Support call session-123",
-});
-
-console.log(report.summary);
-console.log(report.evaluation.pass);
-await Bun.write("trace.html", report.html);
-
-await pruneVoiceTraceEvents({
-  store: runtimeStorage.traces,
-  before: Date.now() - 30 * 24 * 60 * 60 * 1000,
-});
-
-await audit.operatorAction({
-  action: "review.approve",
-  actor: { id: "operator-123", kind: "operator" },
-  resource: { id: "review-123", type: "review" },
-});
-```
 
 `createVoiceMemoryTraceEventStore(...)`, `createVoiceFileTraceEventStore(...)`, `createVoiceSQLiteTraceEventStore(...)`, and `createVoicePostgresTraceEventStore(...)` all implement the same `VoiceTraceEventStore` contract. File, SQLite, and Postgres runtime storage expose `runtimeStorage.traces` and `runtimeStorage.traceDeliveries` alongside sessions, reviews, tasks, events, and external object mappings. Passing `trace` to `voice(...)` records session lifecycle, transcript, committed-turn, assistant, cost, and error events; passing it to agents records model passes, tools, results, and handoffs.
 
 For self-hosted QA and support workflows, use `summarizeVoiceTrace(...)`, `evaluateVoiceTrace(...)`, `renderVoiceTraceMarkdown(...)`, `renderVoiceTraceHTML(...)`, or `buildVoiceTraceReplay(...)`. They turn raw trace events into portable artifacts you can attach to tickets, inspect locally, or fail in CI when a call has missing transcripts, missing turns, tool errors, session errors, or excessive handoffs.
 
-For observability pipelines, wrap any trace store with `createVoiceTraceSinkStore(...)` and pass sinks such as `createVoiceTraceHTTPSink(...)`. The wrapper still writes to your normal file, SQLite, or Postgres store, then fans out appended events to your warehouse, logs, S3 bridge, or analytics endpoint. Use `awaitDelivery: true` only when you want trace delivery to block append completion. For durable delivery, pass `deliveryQueue` and run `createVoiceTraceSinkDeliveryWorker(...)` or `createVoiceTraceSinkDeliveryWorkerLoop(...)`; the worker uses the same Redis lease/idempotency primitives as ops workers and supports retries plus dead-letter stores. Mount `createVoiceTraceDeliveryRoutes({ store: runtimeStorage.traceDeliveries, worker })` to expose `/traces/deliveries`, `/api/voice-trace-deliveries`, and an explicit `POST /api/voice-trace-deliveries/drain` retry path.
 
 When traces may leave your private runtime, pass `redact: true` or a redaction config to `exportVoiceTrace(...)`, `renderVoiceTraceMarkdown(...)`, `renderVoiceTraceHTML(...)`, or `buildVoiceTraceReplay(...)`. The built-in redactor scrubs common email addresses, phone numbers, and sensitive keys like `token`, `secret`, `password`, `apiKey`, `authorization`, `phone`, and `email`; you can pass custom keys or replacement text for stricter policies.
 
@@ -3227,35 +2513,8 @@ await applyVoiceDataRetentionPolicy({
 });
 ```
 
-For a compliance-facing control surface, mount `createVoiceDataControlRoutes(...)`. It packages the same primitives into a self-hosted report for customer-owned storage, retention dry-runs, guarded deletion, redacted audit export, zero-retention mode, and provider-key handling.
 
-```ts
-import {
-  createVoiceDataControlRoutes,
-  createVoiceZeroRetentionPolicy,
-  voiceComplianceRedactionDefaults,
-} from "@absolutejs/voice";
 
-app.use(
-  createVoiceDataControlRoutes({
-    ...runtimeStorage,
-    audit: runtimeStorage.audit,
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    path: "/data-control",
-    redact: voiceComplianceRedactionDefaults,
-    traceDeliveries: runtimeStorage.traceDeliveries,
-  }),
-);
-
-const zeroRetentionPlan = await buildVoiceDataRetentionPlan(
-  createVoiceZeroRetentionPolicy({
-    ...runtimeStorage,
-    audit: runtimeStorage.audit,
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    traceDeliveries: runtimeStorage.traceDeliveries,
-  }),
-);
-```
 
 Mounted routes:
 
@@ -3311,23 +2570,7 @@ Use this for support tickets, customer escalations, incident reviews, or vendor 
 
 Customer-owned storage:
 
-```ts
-const runtimeStorage = createVoicePostgresRuntimeStorage({
-  connectionString: process.env.DATABASE_URL!,
-  schemaName: "voice_ops",
-  tablePrefix: "support",
-});
 
-app.use(
-  createVoiceDataControlRoutes({
-    ...runtimeStorage,
-    audit: runtimeStorage.audit,
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    redact: voiceComplianceRedactionDefaults,
-    traceDeliveries: runtimeStorage.traceDeliveries,
-  }),
-);
-```
 
 Use file storage for local demos, SQLite for small self-hosted installs, Postgres for production app-owned records, and S3 delivery for exported audit/trace evidence. The important point is that sessions, traces, reviews, tasks, campaigns, audit, and delivery queues remain in infrastructure the app owner controls.
 
@@ -3357,11 +2600,9 @@ Use `createVoiceAuditLogger(...)` when you need append-only compliance evidence 
 
 Pass `audit` directly to `createVoiceAgent(...)` to record model calls as provider-call audit events and tool executions as tool-call audit events. Pass it to `createVoiceAgentSquad(...)` to record squad handoffs automatically. Use `auditProvider` and `auditModel` on agents when you want readiness and compliance reports to show the actual model provider instead of the agent id.
 
-For compliance pipelines, wrap any audit store with `createVoiceAuditSinkStore(...)` and pass sinks such as `createVoiceAuditHTTPSink(...)`. Audit sinks redact by default, support HMAC signing, retries, event-type filters, optional blocking delivery, durable delivery queues through `runtimeStorage.auditDeliveries`, and background workers through `createVoiceAuditSinkDeliveryWorker(...)` or `createVoiceAuditSinkDeliveryWorkerLoop(...)`. File, SQLite, and Postgres runtime storage all expose `auditDeliveries`, so teams can ship evidence to a SIEM, warehouse, or internal security service without a hosted dashboard. Mount `createVoiceAuditDeliveryRoutes({ store: runtimeStorage.auditDeliveries, worker })` to expose `/audit/deliveries`, `/api/voice-audit-deliveries`, and an explicit `POST /api/voice-audit-deliveries/drain` retry path.
 
 Pass `audit: runtimeStorage.audit` into production readiness when audit coverage should block deploys. By default readiness requires provider-call, retention-policy, and operator-action audit evidence; retention-policy evidence must be from the last 7 days so a stale one-time audit event does not certify an active retention job. Override required event types or freshness with `audit: { store: runtimeStorage.audit, require: [{ type: 'retention.policy', maxAgeMs: ... }] }` when a deployment has different compliance gates. Pass `auditDeliveries: runtimeStorage.auditDeliveries` and `traceDeliveries: runtimeStorage.traceDeliveries` when sink export health should also block deploys; failed or dead-lettered deliveries fail readiness, pending deliveries warn, and pending deliveries older than the configured fail window fail readiness.
 
-Mount `createVoiceAuditTrailRoutes(...)` to expose `/api/voice-audit` and `/audit` over the same store. File, SQLite, and Postgres runtime storage all expose `runtimeStorage.audit`. The JSON and HTML surfaces support filters like `type`, `outcome`, `actorId`, `resourceType`, `resourceId`, `sessionId`, `traceId`, and `limit`, so operators can search audit evidence without writing a custom viewer first.
 
 Use `exportVoiceAuditTrail(...)` or `buildVoiceAuditExport(...)` when audit evidence needs to leave the app. Pass `redact: true` to scrub sensitive keys plus common email and phone patterns from payloads and metadata before generating JSON, Markdown, or HTML. Audit trail routes also expose redacted exports at `/api/voice-audit/export`, `/api/voice-audit/export?format=markdown`, `/api/voice-audit/export?format=html`, and `/audit/export`; export routes redact by default unless `redact=false` is passed.
 
@@ -3512,105 +2753,8 @@ if (replay.status !== "pass") {
 
 Replay sources support supplied records plus file, S3, SQLite, and Postgres delivery targets. The replay report re-validates the manifest/index/database payload, counts artifacts and delivery destinations, flags failed artifacts or destinations, and gives a readiness-style `pass`, `warn`, or `fail` result for customer-owned evidence pipelines.
 
-```ts
-import {
-  buildVoiceObservabilityExport,
-  createVoiceFileObservabilityExportDeliveryReceiptStore,
-  createVoiceObservabilityExportRoutes,
-  createVoiceObservabilityExportReplayRoutes,
-} from "@absolutejs/voice";
 
-const observabilityReceipts =
-  createVoiceFileObservabilityExportDeliveryReceiptStore({
-    directory: ".voice-runtime/observability-export-receipts",
-  });
 
-app.use(
-  createVoiceObservabilityExportRoutes({
-    artifactIntegrity: {
-      maxAgeMs: 15 * 60 * 1000,
-    },
-    deliveryDestinations: [
-      {
-        directory: ".voice-runtime/observability-exports",
-        kind: "file",
-        label: "Local customer-owned observability archive",
-      },
-      {
-        bucket: process.env.VOICE_OBSERVABILITY_EXPORT_S3_BUCKET,
-        keyPrefix: "voice/observability-exports",
-        kind: "s3",
-        label: "S3 customer-owned observability archive",
-      },
-      {
-        kind: "sqlite",
-        path: ".voice-runtime/observability-exports.sqlite",
-        tableName: "voice_observability_exports",
-        label: "SQLite customer-owned observability warehouse",
-      },
-      {
-        connectionString: process.env.VOICE_OBSERVABILITY_EXPORT_POSTGRES_URL,
-        kind: "postgres",
-        schemaName: "voice",
-        tableName: "observability_exports",
-        label: "Postgres customer-owned observability warehouse",
-      },
-    ],
-    deliveryReceipts: observabilityReceipts,
-    artifacts: [
-      {
-        id: "latest-proof-pack",
-        kind: "proof-pack",
-        label: "Latest proof pack",
-        path: ".voice-runtime/proof-pack/latest.md",
-        required: true,
-      },
-    ],
-    audit: runtimeStorage.audit,
-    auditDeliveries: runtimeStorage.auditDeliveries,
-    links: {
-      callDebugger: (sessionId) => `/voice-call-debugger/${sessionId}`,
-      operationsRecord: (sessionId) => `/voice-operations/${sessionId}`,
-      sessionSnapshot: (sessionId) =>
-        `/api/voice/session-snapshot/${sessionId}`,
-    },
-    redact: true,
-    store: runtimeStorage.traces,
-    traceDeliveries: runtimeStorage.traceDeliveries,
-  }),
-);
-
-app.use(
-  createVoiceObservabilityExportReplayRoutes({
-    source: async () => ({
-      kind: "sqlite",
-      path: ".voice-runtime/observability-exports.sqlite",
-      runId: "latest-proof-pack",
-      tableName: "voice_observability_exports",
-    }),
-  }),
-);
-
-const exportReport = await buildVoiceObservabilityExport({
-  artifactIntegrity: {
-    maxAgeMs: 15 * 60 * 1000,
-  },
-  audit: runtimeStorage.audit,
-  auditDeliveries: runtimeStorage.auditDeliveries,
-  callDebuggerReports: [latestCallDebuggerReport],
-  links: {
-    callDebugger: (sessionId) => `/voice-call-debugger/${sessionId}`,
-    operationsRecord: (sessionId) => `/voice-operations/${sessionId}`,
-    sessionSnapshot: (sessionId) => `/api/voice/session-snapshot/${sessionId}`,
-  },
-  redact: true,
-  sessionSnapshots: [latestSessionSnapshot],
-  store: runtimeStorage.traces,
-  traceDeliveries: runtimeStorage.traceDeliveries,
-});
-```
-
-The route helper exposes JSON at `/api/voice/observability-export`, an artifact index at `/api/voice/observability-export/artifacts`, per-artifact downloads at `/api/voice/observability-export/artifacts/:artifactId`, delivery at `POST /api/voice/observability-export/deliveries`, delivery history at `GET /api/voice/observability-export/deliveries`, Markdown at `/voice/observability-export.md`, and HTML at `/voice/observability-export`. `createVoiceObservabilityExportReplayRoutes(...)` adds JSON replay proof at `/api/voice/observability-export/replay` and a readable replay proof page at `/voice/observability-export/replay`. Path-backed artifacts are hashed with SHA-256 by default, include byte size and freshness metadata, and can fail the export when required evidence is missing or stale. File delivery writes `manifest.json`, `artifact-index.json`, and artifact files into a customer-owned archive directory; webhook delivery posts the manifest and artifact index to a buyer-owned collector, SIEM bridge, or warehouse endpoint; S3 delivery writes the same manifest, index, and artifact files through Bun's native S3 client; SQLite and Postgres delivery persist the schema id/version, manifest, artifact index, checksum metadata, status, run id, and timestamps into buyer-owned database tables. Delivery receipt stores persist run id, destinations, status, schema, and target history so operators can prove exports have been continuously healthy. Failed trace/audit deliveries fail the export report, pending deliveries warn, and every trace/audit envelope includes the linked operations-record URL when one is configured. Session snapshots and call-debugger reports become first-class artifact-index rows when passed through `sessionSnapshots` and `callDebuggerReports`, so support bundles, incident handoffs, SIEM records, and warehouse exports share one customer-owned evidence graph. This is the primitive to use when customers ask how voice evidence leaves the app without going through a hosted vendor dashboard.
 
 Pass the same report into production readiness when export health should block deploys:
 
@@ -4571,32 +3715,8 @@ assertVoiceProviderSloEvidence(providerReport, {
 });
 ```
 
-Use `createVoiceProviderDecisionTraceEvent(...)` and `createVoiceProviderDecisionTraceRoutes(...)` when you need runtime proof for why a provider won, failed, was skipped, or recovered by fallback. This is the per-call decision trail behind provider orchestration: it can read explicit `provider.decision` trace events or normalize existing provider routing events.
 
-```ts
-import {
-  createVoiceProviderDecisionTraceEvent,
-  createVoiceProviderDecisionTraceRoutes,
-} from "@absolutejs/voice";
 
-await traces.append(
-  createVoiceProviderDecisionTraceEvent({
-    provider: "deepgram",
-    selectedProvider: "assemblyai",
-    fallbackProvider: "assemblyai",
-    status: "fallback",
-    surface: "live-stt",
-    reason: "Deepgram timed out, AssemblyAI recovered the live STT turn.",
-  }),
-);
-
-app.use(
-  createVoiceProviderDecisionTraceRoutes({
-    store: traces,
-    requiredSurfaces: ["live-call", "live-stt", "telephony-tts"],
-  }),
-);
-```
 
 The routes expose JSON at `/api/voice/provider-decisions`, HTML at `/voice/provider-decisions`, and Markdown at `/voice/provider-decisions.md`. Use this next to provider SLOs when a customer asks not just "is fallback working?" but "why did the system choose this provider for this call?". For proof packs, gate fallback and degradation directly with `minFallbacks`, `minDegraded`, `requiredStatuses`, `requiredFallbackProviders`, and `requiredReasonIncludes` so deploy evidence fails when fallback behavior is missing or unexplained.
 
@@ -5363,3 +4483,16 @@ The managed searchKnowledgeBase tool accepts a query only. Search must return at
 The browser host must supply history(tx,owner,prior) with a stable verified assistant, subject, consent and expiry. Recheck permission and consent on each invocation. For existing encrypted browser rows use inspect and upgradeHistory with the exact digest, stopped writers and independent review. Quarantine ambiguous rows. Use adopt for separately verified imports. Block unverified legacy sessions.
 
 On withdrawal deny live checks immediately, invalidate affected browser sessions and run bound.purge(proof) for each grant. Schedule bound.purge() and browser.purgeExpired(scope) for expiry. Retry failed cleanup, monitor overdue work and preserve unresolved claims for review. Apply the same policy to provider results, logs, archives and backup restores. No automated production migration or host enrollment is performed.
+
+## Voice 0.12 diagnostics
+
+Stop all diagnostic workers and unmount old endpoints before switching packages. This release removes legacy trace and audit sinks, delivery workers, session replay, incident, dashboard, post-call, live ops and export routes. Treat the remaining raw stores, renderers and report builders as trusted offline tools. Never serve those reports or webhook arbitrary session objects. Legacy destructive retention callbacks require explicit synthetic fixtures.
+
+1. Install voiceDiagnosticsDDL on private PostgreSQL. Pass postgresVoiceDiagnostics(db) as ledger, or serialize each key for the entire transaction and commit save and the host checks together. Use authenticated encryption in codec.seal and codec.open, binding the partition key as associated data. Allow key rotation and keep retired keys until reviewed migration. Limit partitions to one session each. The encrypted source has a 16 MiB plaintext ceiling. Rotate sessions well before capacity exhaustion. Keep immutable access logs outside the application.
+2. Construct managedVoiceDiagnostics(host)(scope) server-side from verified tenant, account, session, actor, purpose and permission revision. In authorize, check current membership, phase and exact binding under a permission lock on the supplied transaction. Use separate operator roles. Validate proof.reason and proof.evidence as opaque references in review against independent approvals for the exact scope, phase and binding. Reject expired approvals. Never accept browser-supplied authority, sink configuration or evidence. In strict mode disable transcript, recording, metadata, tool output, debug logging and raw store persistence throughout the host. Both diagnostic modes retain only operational projections.
+3. Offline, enumerate every historical event, queued delivery and potential remote copy. Verify ownership, purpose, timing and current permission. Use adopt for verified operational projections and quarantine for unverifiable IDs. Isolate source material separately until disposal is confirmed. Neither method enqueues deliveries. Supply every old external copy through inventory. Reconcile counts and evidence independently before activate(version, proof), including version zero for an attested empty partition. Never replay old deliveries.
+4. Append with a stable opaque event ID and only kind (trace or audit), outcome (success, failure or pending), integer epoch milliseconds at and durationMs up to one day. Mount managedVoiceDiagnosticRoutes(host, verify) for authenticated GET /voice/diagnostics with no query options. It returns at most 100 projected events. Keep inventory and retention off public routes.
+5. Use immutable sink IDs and a single-attempt transport. Resolve inventory().deliveries under operator authority. Call deliver(id) once and independently verify acceptance against the exact ID, endpoint and projection. After interruption use deliver(id,true) for lookup only. Fence revoked workers at the receiver and check permission immediately at external dispatch. Hold any unconfirmed effect. Never substitute a different destination.
+6. Build plan(cutoff,expires) for at most 15 minutes. inventory(tx,scope,cutoff) must lock and enumerate all affected sessions, campaigns, reviews, tasks and historical sink copies by opaque reference and exact revision. Return complete only with exhaustive evidence. Review the exact plan ID, then apply(plan,proof). The transaction removes local events and delivery intents while preserving replay fences and non-content audit evidence. Use status(plan.id) after interruption. Each work item requires stopped proof covering in-flight writers before remove(plan.id,item.id), a conditional erase against the exact revision and independent deletion evidence from its owner bound to the work ID. After uncertainty resolve externally under review and use remove(plan.id,item.id,proof) for lookup only. Alert on outstanding items. Complete covers only the approved plan. Track backups, provider retention and other replicas in the owning service inventory.
+
+Keep revoked and expired work blocked during cutover. Rehearse failed commitments, concurrent plans, withdrawn permissions and missing remote receipts before enabling production.

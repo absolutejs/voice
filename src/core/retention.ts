@@ -1,4 +1,5 @@
 export type VoiceRetentionPolicyOptions = {
+  synthetic?: true;
   /** Maximum age in milliseconds; events older than this are eligible for purge. */
   maxAgeMs: number;
   /** Optional override that returns the timestamp for an event. Defaults to event.at. */
@@ -30,6 +31,7 @@ export const purgeVoiceRetentionStore = async <TRecord extends { id: string }>(
   options: VoiceRetentionPolicyOptions,
   now: number = Date.now(),
 ): Promise<VoicePurgeReport> => {
+  if (options.synthetic !== true) throw Error("Fixture only");
   const resolveAt = options.resolveAt ?? defaultResolveAt;
   const cutoff = now - Math.max(0, options.maxAgeMs);
   const records = await Promise.resolve(store.list());

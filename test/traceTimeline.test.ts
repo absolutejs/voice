@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   createVoiceMemoryTraceEventStore,
   createVoiceTraceEvent,
-  createVoiceTraceTimelineRoutes,
   summarizeVoiceTraceTimeline,
 } from "../src";
 
@@ -82,56 +81,4 @@ test("summarizeVoiceTraceTimeline groups sessions with provider latency", () => 
     offsetMs: 30,
     provider: "deepgram",
   });
-});
-
-test("createVoiceTraceTimelineRoutes exposes list and session views", async () => {
-  const store = createVoiceMemoryTraceEventStore();
-  for (const event of createTimelineEvents()) {
-    await store.append(event);
-  }
-
-  const app = createVoiceTraceTimelineRoutes({
-    operationsRecordHref: "/voice-operations/:sessionId",
-    store,
-  });
-
-  const json = await app.handle(
-    new Request("http://localhost/api/voice-traces"),
-  );
-  expect(json.status).toBe(200);
-  await expect(json.json()).resolves.toMatchObject({
-    sessions: [
-      {
-        operationsRecordHref: "/voice-operations/session-timeline",
-        sessionId: "session-timeline",
-      },
-    ],
-  });
-
-  const session = await app.handle(
-    new Request("http://localhost/api/voice-traces/session-timeline"),
-  );
-  expect(session.status).toBe(200);
-  await expect(session.json()).resolves.toMatchObject({
-    providers: expect.arrayContaining([
-      expect.objectContaining({
-        provider: "openai",
-      }),
-    ]),
-  });
-
-  const html = await app.handle(new Request("http://localhost/traces"));
-  const htmlText = await html.text();
-  expect(htmlText).toContain("Voice Trace Timelines");
-  expect(htmlText).toContain("Copy into your app");
-  expect(htmlText).toContain("createVoiceTraceTimelineRoutes");
-  expect(htmlText).toContain("createVoiceProductionReadinessRoutes");
-  expect(htmlText).toContain("/voice-operations/session-timeline");
-
-  const sessionHtml = await app.handle(
-    new Request("http://localhost/traces/session-timeline"),
-  );
-  const sessionHtmlText = await sessionHtml.text();
-  expect(sessionHtmlText).toContain("Call timeline");
-  expect(sessionHtmlText).toContain("Open operations record");
 });

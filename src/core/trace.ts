@@ -82,6 +82,7 @@ export type VoiceProofTraceStoreOptions<
 export type VoiceTracePruneFilter = Omit<VoiceTraceEventFilter, "limit">;
 
 export type VoiceTracePruneOptions = {
+  synthetic?: true;
   before?: number;
   beforeOrAt?: number;
   dryRun?: boolean;
@@ -408,15 +409,17 @@ export const createVoiceProofTraceStore = <
 
   return {
     append: async (event) => {
-      const stored = await proofStore.append(event);
+      const stored = await scopedProofStore.append(event);
       await options.mirrorStore?.append(stored);
 
       return stored;
     },
     get: async (id) =>
-      (await proofStore.get(id)) ?? (await options.mirrorStore?.get(id)),
+      (await scopedProofStore.get(id)) ??
+      (options.scope ? undefined : await options.mirrorStore?.get(id)),
     list: (filter) => scopedProofStore.list(filter),
     remove: async (id) => {
+      if (options.scope) throw Error("Reviewed retention required");
       await Promise.all([
         proofStore.remove(id),
         options.mirrorStore?.remove(id) ?? Promise.resolve(),
@@ -430,6 +433,9 @@ export const createVoiceScopedTraceEventStore = <
   store: VoiceTraceEventStore<TEvent>,
   scope: VoiceScopedTraceEventStoreOptions,
 ): VoiceTraceEventStore<TEvent> => {
+  scope = structuredClone(scope);
+  const matches = (e: TEvent) =>
+    filterVoiceTraceEvents([e], scope).length === 1;
   const upstreamFilter = (filter: VoiceTraceEventFilter = {}) => {
     const next = { ...filter };
     delete next.limit;
@@ -457,14 +463,31 @@ export const createVoiceScopedTraceEventStore = <
   });
 
   return {
-    append: (event) => store.append(event),
-    get: (id) => store.get(id),
+    append: async (input) => {
+      const event = structuredClone(input);
+      if (!matches(event as TEvent)) throw Error("Outside scope");
+      if (event.id !== undefined) {
+        const existing = await store.get(event.id);
+        if (existing && !matches(existing)) throw Error("Outside scope");
+      }
+      const result = await store.append(event);
+      if (!matches(result)) throw Error("Outside scope");
+      return structuredClone(result);
+    },
+    get: async (id) => {
+      const event = await store.get(id);
+      return event && event.id === id && matches(event)
+        ? structuredClone(event)
+        : undefined;
+    },
     list: async (filter) =>
       filterVoiceTraceEvents(
-        await store.list(upstreamFilter(filter)),
+        structuredClone(await store.list(upstreamFilter(filter))),
         scopedFilter(filter),
       ),
-    remove: (id) => store.remove(id),
+    remove: async () => {
+      throw Error("Reviewed retention required");
+    },
   };
 };
 export const filterVoiceTraceEvents = <
@@ -502,6 +525,8 @@ const isPruneTimeMatch = (
 export const pruneVoiceTraceEvents = async (
   options: VoiceTracePruneOptions,
 ): Promise<VoiceTracePruneResult> => {
+  if (options.dryRun !== true && options.synthetic !== true)
+    throw Error("Fixture only");
   const events = await options.store.list(options.filter);
   const deleted = selectVoiceTraceEventsForPrune(events, options);
 
@@ -631,257 +656,6 @@ const aggregateVoiceTraceSinkDeliveryStatus = (
   }
 
   return "delivered";
-};
-
-export const createVoiceTraceHTTPSink = <
-  TBody extends Record<string, unknown> = Record<string, unknown>,
->(
-  options: VoiceTraceHTTPSinkOptions<TBody>,
-): VoiceTraceSink => ({
-  eventTypes: options.eventTypes,
-  id: options.id,
-  kind: options.kind ?? "http",
-  deliver: async ({ events }) => {
-    const fetchImpl = options.fetch ?? globalThis.fetch;
-    if (typeof fetchImpl !== "function") {
-      return {
-        attempts: 0,
-        deliveredTo: options.url,
-        error:
-          "Trace sink delivery failed: fetch is not available in this runtime.",
-        eventCount: events.length,
-        status: "failed",
-      };
-    }
-
-    const maxRetries = Math.max(0, options.retries ?? 0);
-    const backoffMs = Math.max(0, options.backoffMs ?? 250);
-    const timeoutMs = Math.max(0, options.timeoutMs ?? 10_000);
-    const payload = options.body
-      ? await options.body({ events })
-      : {
-          eventCount: events.length,
-          events,
-          source: "absolutejs-voice",
-        };
-    const body = JSON.stringify(payload);
-    let lastError = "Trace sink delivery failed.";
-
-    for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
-      let controller: AbortController | undefined;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-
-      try {
-        const headers: Record<string, string> = {
-          "content-type": "application/json",
-          ...options.headers,
-        };
-
-        if (options.signingSecret) {
-          const timestamp = String(Date.now());
-          headers["x-absolutejs-timestamp"] = timestamp;
-          headers["x-absolutejs-signature"] = await signVoiceTraceSinkBody({
-            body,
-            secret: options.signingSecret,
-            timestamp,
-          });
-        }
-
-        controller = timeoutMs > 0 ? new AbortController() : undefined;
-        if (controller && timeoutMs > 0) {
-          timeout = setTimeout(() => controller?.abort(), timeoutMs);
-        }
-
-        const response = await fetchImpl(options.url, {
-          body,
-          headers,
-          method: options.method ?? "POST",
-          signal: controller?.signal,
-        });
-        if (response.ok) {
-          let responseBody: unknown;
-          try {
-            responseBody = await response.clone().json();
-          } catch {
-            responseBody = undefined;
-          }
-
-          return {
-            attempts: attempt,
-            deliveredAt: Date.now(),
-            deliveredTo: options.url,
-            eventCount: events.length,
-            responseBody,
-            status: "delivered",
-          };
-        }
-
-        lastError = createVoiceTraceSinkDeliveryError({
-          attempt,
-          response,
-        });
-      } catch (error) {
-        lastError = createVoiceTraceSinkDeliveryError({
-          attempt,
-          error,
-        });
-      } finally {
-        if (timeout) {
-          clearTimeout(timeout);
-        }
-      }
-
-      if (attempt <= maxRetries) {
-        await sleep(backoffMs * attempt);
-      }
-    }
-
-    return {
-      attempts: maxRetries + 1,
-      deliveredTo: options.url,
-      error: lastError,
-      eventCount: events.length,
-      status: "failed",
-    };
-  },
-});
-export const createVoiceTraceS3Sink = <
-  TBody extends Record<string, unknown> = Record<string, unknown>,
->(
-  options: VoiceTraceS3SinkOptions<TBody>,
-): VoiceTraceSink => {
-  const client = options.client ?? new Bun.S3Client(options);
-  const keyPrefix = normalizeVoiceTraceS3KeyPrefix(options.keyPrefix);
-
-  return {
-    eventTypes: options.eventTypes,
-    id: options.id,
-    kind: options.kind ?? "s3",
-    deliver: async ({ events }) => {
-      const key = createVoiceTraceS3ObjectKey(keyPrefix, events);
-      const payload = options.body
-        ? await options.body({ events, key })
-        : {
-            eventCount: events.length,
-            events,
-            key,
-            source: "absolutejs-voice",
-          };
-
-      try {
-        const file = client.file(key, options) as VoiceS3TraceSinkFile;
-        await file.write(JSON.stringify(payload), {
-          type: options.contentType ?? "application/json",
-        });
-
-        return {
-          attempts: 1,
-          deliveredAt: Date.now(),
-          deliveredTo: resolveVoiceS3DeliveredTo(options, key),
-          eventCount: events.length,
-          responseBody: { key },
-          status: "delivered",
-        };
-      } catch (error) {
-        return {
-          attempts: 1,
-          deliveredTo: resolveVoiceS3DeliveredTo(options, key),
-          error: error instanceof Error ? error.message : String(error),
-          eventCount: events.length,
-          status: "failed",
-        };
-      }
-    },
-  };
-};
-export const createVoiceTraceSinkStore = <
-  TEvent extends StoredVoiceTraceEvent = StoredVoiceTraceEvent,
->(
-  options: VoiceTraceSinkStoreOptions<TEvent>,
-): VoiceTraceEventStore<TEvent> => {
-  const deliver = async (event: TEvent) => {
-    const result = await deliverVoiceTraceEventsToSinks({
-      events: [event],
-      redact: options.redact,
-      sinks: options.sinks,
-    });
-    await options.onDelivery?.(result);
-  };
-
-  return {
-    append: async (event) => {
-      const stored = await options.store.append(event);
-
-      if (options.deliveryQueue) {
-        const delivery = createVoiceTraceSinkDeliveryRecord({
-          events: [stored],
-        });
-        await options.deliveryQueue.set(delivery.id, delivery);
-
-        return stored;
-      }
-
-      const delivery = deliver(stored);
-
-      if (options.awaitDelivery) {
-        await delivery;
-      } else {
-        delivery.catch((error) => {
-          void options.onError?.(error);
-        });
-      }
-
-      return stored;
-    },
-    get: (id) => options.store.get(id),
-    list: (filter) => options.store.list(filter),
-    remove: (id) => options.store.remove(id),
-  };
-};
-export const deliverVoiceTraceEventsToSinks = async (input: {
-  events: StoredVoiceTraceEvent[];
-  redact?: VoiceTraceRedactionConfig;
-  sinks: VoiceTraceSink[];
-}): Promise<VoiceTraceSinkFanoutResult> => {
-  const events = input.redact
-    ? redactVoiceTraceEvents(input.events, input.redact)
-    : input.events;
-  const sinkDeliveries: Record<string, VoiceTraceSinkDeliveryResult> = {};
-
-  for (const sink of input.sinks) {
-    const sinkEvents = sink.eventTypes?.length
-      ? events.filter((event) => sink.eventTypes?.includes(event.type))
-      : events;
-
-    if (sinkEvents.length === 0) {
-      sinkDeliveries[sink.id] = {
-        attempts: 0,
-        eventCount: 0,
-        status: "skipped",
-      };
-      continue;
-    }
-
-    try {
-      sinkDeliveries[sink.id] = await sink.deliver({
-        events: sinkEvents,
-      });
-    } catch (error) {
-      sinkDeliveries[sink.id] = {
-        attempts: 1,
-        error: error instanceof Error ? error.message : String(error),
-        eventCount: sinkEvents.length,
-        status: "failed",
-      };
-    }
-  }
-
-  return {
-    deliveredAt: Date.now(),
-    eventCount: events.length,
-    sinkDeliveries,
-    status: aggregateVoiceTraceSinkDeliveryStatus(sinkDeliveries),
-  };
 };
 
 const normalizeVoiceProfileTraceTaggerProfile = (

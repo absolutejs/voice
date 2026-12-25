@@ -3,7 +3,6 @@ import {
   buildVoiceSessionObservabilityReport,
   createVoiceMemoryTraceEventStore,
   createVoiceProviderDecisionTraceEvent,
-  createVoiceSessionObservabilityRoutes,
   evaluateVoiceSessionObservabilityEvidence,
   assertVoiceSessionObservabilityEvidence,
   createVoiceTraceEvent,
@@ -160,53 +159,6 @@ test("buildVoiceSessionObservabilityReport creates call-level and turn-level sup
   expect(markdown).toContain("Voice session observability");
   expect(markdown).toContain("Turn Waterfalls");
   expect(markdown).toContain("fallback recovered the turn");
-});
-
-test("createVoiceSessionObservabilityRoutes exposes JSON HTML and Markdown", async () => {
-  const store = createVoiceMemoryTraceEventStore();
-  for (const event of createSessionEvents()) {
-    await store.append(event);
-  }
-  const app = createVoiceSessionObservabilityRoutes({
-    callDebuggerHref: "/voice/debug/:sessionId",
-    operationsRecordHref: "/voice/operations/:sessionId",
-    store,
-    traceTimelineHref: "/voice/traces/:sessionId",
-  });
-
-  const json = await app.handle(
-    new Request(
-      "http://localhost/api/voice/session-observability/session-observable",
-    ),
-  );
-  expect(json.status).toBe(200);
-  await expect(json.json()).resolves.toMatchObject({
-    sessionId: "session-observable",
-    summary: {
-      fallbacks: 1,
-      toolCalls: 1,
-    },
-  });
-
-  const html = await app.handle(
-    new Request(
-      "http://localhost/voice/session-observability/session-observable",
-    ),
-  );
-  const htmlText = await html.text();
-  expect(htmlText).toContain("Session observability");
-  expect(htmlText).toContain("Turn Waterfalls");
-  expect(htmlText).toContain("/voice/operations/session-observable");
-
-  const markdown = await app.handle(
-    new Request(
-      "http://localhost/api/voice/session-observability/session-observable/incident.md",
-    ),
-  );
-  const markdownText = await markdown.text();
-  expect(markdown.status).toBe(200);
-  expect(markdownText).toContain("Voice session observability");
-  expect(markdownText).toContain("Incident Handoff");
 });
 
 test("session observability client primitives expose a reusable view model", async () => {

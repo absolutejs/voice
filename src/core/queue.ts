@@ -3,7 +3,6 @@ import { recordVoiceFailure, recordVoiceSuccess } from "./healthLog";
 import { deliverVoiceHandoffDelivery } from "./handoff";
 import { deliverVoiceIntegrationEvent } from "./ops";
 import { deliverVoiceIntegrationEventToSinks } from "./opsSinks";
-import { deliverVoiceTraceEventsToSinks } from "./trace";
 import {
   assignVoiceOpsTask,
   claimVoiceOpsTask,
@@ -230,7 +229,7 @@ export type VoiceTraceSinkDeliveryWorkerLoopOptions<
 > = {
   onError?: (error: unknown) => Promise<void> | void;
   pollIntervalMs?: number;
-  worker: ReturnType<typeof createVoiceTraceSinkDeliveryWorker<TDelivery>>;
+  worker: never;
 };
 
 export type VoiceTraceSinkDeliveryWorkerLoop = {
@@ -1272,170 +1271,6 @@ export const createVoiceRedisTelephonyWebhookIdempotencyStore = <
       }
 
       await client.set(redisKey, value);
-    },
-  };
-};
-export const createVoiceTraceSinkDeliveryWorker = <
-  TDelivery extends VoiceTraceSinkDeliveryRecord = VoiceTraceSinkDeliveryRecord,
->(
-  options: VoiceTraceSinkDeliveryWorkerOptions<TDelivery>,
-) => {
-  const allowedStatuses = options.statuses ?? ["pending", "failed"];
-  const leaseMs = Math.max(1, options.leaseMs ?? 30_000);
-
-  return {
-    drain: async (): Promise<VoiceTraceSinkDeliveryWorkerResult> => {
-      const result: VoiceTraceSinkDeliveryWorkerResult = {
-        alreadyProcessed: 0,
-        attempted: 0,
-        deadLettered: 0,
-        delivered: 0,
-        failed: 0,
-        skipped: 0,
-      };
-      const deliveries = [...(await options.deliveries.list())].sort(
-        (left, right) => left.createdAt - right.createdAt,
-      );
-
-      for (const delivery of deliveries) {
-        if (
-          !shouldProcessTraceDeliveryStatus(
-            delivery.deliveryStatus,
-            allowedStatuses,
-          )
-        ) {
-          continue;
-        }
-
-        if (shouldDeadLetterTraceDelivery(delivery, options.maxFailures)) {
-          await options.deadLetters?.set(delivery.id, delivery);
-          await options.onDeadLetter?.(delivery);
-          result.deadLettered += 1;
-          continue;
-        }
-
-        const claimed = await options.leases.claim({
-          leaseMs,
-          taskId: delivery.id,
-          workerId: options.workerId,
-        });
-        if (!claimed) {
-          continue;
-        }
-
-        try {
-          const idempotencyKey = `${delivery.id}:trace-sinks`;
-          if (
-            options.idempotency &&
-            (await options.idempotency.has(idempotencyKey))
-          ) {
-            result.alreadyProcessed += 1;
-            continue;
-          }
-
-          result.attempted += 1;
-          const fanout = await deliverVoiceTraceEventsToSinks({
-            events: delivery.events,
-            redact: options.redact,
-            sinks: options.sinks,
-          });
-          const updatedDelivery = {
-            ...delivery,
-            deliveredAt:
-              fanout.status === "delivered" || fanout.status === "skipped"
-                ? fanout.deliveredAt
-                : delivery.deliveredAt,
-            deliveryAttempts: (delivery.deliveryAttempts ?? 0) + 1,
-            deliveryError:
-              fanout.status === "failed"
-                ? Object.values(fanout.sinkDeliveries)
-                    .map((sinkDelivery) => sinkDelivery.error)
-                    .find(Boolean)
-                : undefined,
-            deliveryStatus: fanout.status,
-            sinkDeliveries: fanout.sinkDeliveries,
-            updatedAt: Date.now(),
-          } as TDelivery;
-
-          await options.deliveries.set(updatedDelivery.id, updatedDelivery);
-
-          if (
-            updatedDelivery.deliveryStatus === "delivered" ||
-            updatedDelivery.deliveryStatus === "skipped"
-          ) {
-            await options.idempotency?.set(idempotencyKey, {
-              ttlSeconds: options.idempotencyTtlSeconds,
-            });
-          }
-
-          if (updatedDelivery.deliveryStatus === "delivered") {
-            result.delivered += 1;
-            recordVoiceSuccess("deliveries");
-          } else if (updatedDelivery.deliveryStatus === "skipped") {
-            result.skipped += 1;
-          } else if (updatedDelivery.deliveryStatus === "failed") {
-            result.failed += 1;
-            recordVoiceFailure("deliveries", "failed", undefined, {
-              sink: "queue",
-            });
-            if (
-              shouldDeadLetterTraceDelivery(
-                updatedDelivery,
-                options.maxFailures,
-              )
-            ) {
-              await options.deadLetters?.set(
-                updatedDelivery.id,
-                updatedDelivery,
-              );
-              await options.onDeadLetter?.(updatedDelivery);
-              result.deadLettered += 1;
-            }
-          }
-        } finally {
-          await options.leases.release({
-            taskId: delivery.id,
-            workerId: options.workerId,
-          });
-        }
-      }
-
-      return result;
-    },
-  };
-};
-export const createVoiceTraceSinkDeliveryWorkerLoop = <
-  TDelivery extends VoiceTraceSinkDeliveryRecord = VoiceTraceSinkDeliveryRecord,
->(
-  options: VoiceTraceSinkDeliveryWorkerLoopOptions<TDelivery>,
-): VoiceTraceSinkDeliveryWorkerLoop => {
-  const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1_000);
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let running = false;
-
-  const tick = async () => options.worker.drain();
-
-  return {
-    tick,
-    isRunning: () => running,
-    start: () => {
-      if (timer) {
-        return;
-      }
-
-      running = true;
-      timer = setInterval(() => {
-        void tick().catch((error) => {
-          void options.onError?.(error);
-        });
-      }, pollIntervalMs);
-    },
-    stop: () => {
-      if (timer) {
-        clearInterval(timer);
-        timer = undefined;
-      }
-      running = false;
     },
   };
 };
