@@ -146,7 +146,10 @@ describe("fromVapiAssistantConfig", () => {
     };
     const result = fromVapiAssistantConfig(config, {
       ...baseOptions,
-      knowledgeBase: { collection: stubCollection },
+      knowledgeBase: {
+        collection: stubCollection,
+        toolOptions: { synthetic: true },
+      },
     });
     const toolNames = result.tools.map((tool) => tool.name);
     expect(toolNames).toContain("hangUp");

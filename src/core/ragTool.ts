@@ -70,6 +70,7 @@ export const extractVoiceRAGCitations = (
 };
 
 export type VoiceRAGToolOptions<TContext = unknown> = {
+  synthetic?: true;
   allowedFilterKeys?: readonly string[];
   description?: string;
   fixedFilter?:
@@ -130,7 +131,7 @@ const filterAllowedFilterKeys = (
   allowedKeys: readonly string[] | undefined,
 ): Record<string, unknown> | undefined => {
   if (!filter) return undefined;
-  if (!allowedKeys) return filter;
+  if (!allowedKeys) return undefined;
   const allowed = new Set(allowedKeys);
   const entries = Object.entries(filter).filter(([key]) => allowed.has(key));
   if (entries.length === 0) return undefined;
@@ -200,6 +201,7 @@ export const createVoiceRAGTool = <
   collection: VoiceRAGCollectionLike,
   options: VoiceRAGToolOptions<TContext> = {},
 ): VoiceAgentTool<TContext, TSession, VoiceRAGToolArgs, VoiceRAGToolResult> => {
+  if (options?.synthetic !== true) throw Error("Use managedVoiceMemory");
   const name = options.name ?? DEFAULT_TOOL_NAME;
   const description = options.description ?? DEFAULT_DESCRIPTION;
   const defaultTopK = options.topK ?? DEFAULT_TOP_K;
@@ -242,7 +244,7 @@ export const createVoiceRAGTool = <
         typeof options.fixedFilter === "function"
           ? options.fixedFilter({ context })
           : options.fixedFilter;
-      const filter = mergeFilters(fixedFilter, llmFilter);
+      const filter = mergeFilters(llmFilter, fixedFilter);
       const rawResults = await collection.search({
         filter,
         query,

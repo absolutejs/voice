@@ -1,3 +1,5 @@
+import { createVoiceSessionRecord } from "./store";
+import { consumeVoiceContext, type VoiceTurnContext } from "./context";
 import { protectVoiceTool, type VoiceExecution } from "./toolSafety";
 import type {
   VoiceLLMUsage,
@@ -288,6 +290,13 @@ export type VoiceAgentOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TResult = unknown,
 > = {
+  contextAccess?: (input: {
+    context: TContext;
+    sessionId: string;
+    turnId: string;
+    signal?: AbortSignal;
+  }) => Promise<VoiceTurnContext>;
+  syntheticHistory?: true;
   audit?: VoiceAuditEventStore | VoiceAuditLogger;
   auditModel?: string;
   auditProvider?: string;
@@ -685,17 +694,71 @@ export const createVoiceAgent = <
   const maxToolRounds = Math.max(0, options.maxToolRounds ?? 2);
   const audit = resolveVoiceAgentAuditLogger(options.audit);
 
+  async function prepare(
+    input: Parameters<VoiceAgent<TContext, TSession, TResult>["run"]>[0],
+  ) {
+    const access = await options.contextAccess?.({
+      context: input.context,
+      sessionId: input.session.id,
+      turnId: input.turn.id,
+      signal: input.signal,
+    });
+    if (options.contextAccess && !access) throw Error("Missing voice context");
+    if (access)
+      consumeVoiceContext(access, options.id, input.session.id, input.turn.id);
+    const messages: VoiceAgentMessage[] =
+      options.syntheticHistory === true && !access
+        ? (input.messages ?? createHistoryMessages(input.session, input.turn))
+        : [
+            ...(access?.history ?? []),
+            ...createHistoryMessages(
+              { ...input.session, turns: [] },
+              input.turn,
+            ),
+          ];
+    const tools = new Map(toolMap);
+    if (access) {
+      const name = "searchKnowledgeBase";
+      if (tools.has(name)) throw Error("Reserved retrieval tool");
+      tools.set(name, {
+        name,
+        execution: "read-only",
+        description: "Find current authorized sources",
+        parameters: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+          additionalProperties: false,
+        },
+        execute: async ({ args }) => {
+          if (Object.keys(args).length !== 1 || typeof args.query !== "string")
+            throw Error("Invalid search");
+          return access.search(args.query);
+        },
+        resultToMessage: String,
+      });
+    }
+    const session =
+      options.syntheticHistory === true && !access
+        ? input.session
+        : ({
+            ...createVoiceSessionRecord(input.session.id),
+            scenarioId: input.session.scenarioId,
+            status: input.session.status,
+            createdAt: input.session.createdAt,
+          } as TSession);
+    return { access, messages, tools, session };
+  }
   const run: VoiceAgent<TContext, TSession, TResult>["run"] = async (input) => {
     const stamp = startVoiceTimer(input.session.id);
-    const messages =
-      input.messages ?? createHistoryMessages(input.session, input.turn);
+    const { access, messages, tools, session } = await prepare(input);
     stamp("agent.history-built", { messages: messages.length });
     const toolResults: VoiceAgentToolResult[] = [];
     const baseSystem =
       typeof options.system === "function"
         ? await options.system({
             context: input.context,
-            session: input.session,
+            session,
             turn: input.turn,
           })
         : options.system;
@@ -724,7 +787,7 @@ export const createVoiceAgent = <
           toolCallId: toolCall.id,
           toolName: toolCall.name,
         },
-        session: input.session,
+        session,
         trace: options.trace,
         turn: input.turn,
         type: "agent.tool",
@@ -759,21 +822,24 @@ export const createVoiceAgent = <
       stamp(`agent.round${round}.generate-start`);
       try {
         input.signal?.throwIfAborted();
+        await access?.check();
+        input.signal?.throwIfAborted();
         output = await options.model.generate({
           signal: input.signal,
           agentId: options.id,
           context: input.context,
-          messages,
-          onTextDelta: input.onTextDelta,
-          session: input.session,
+          messages: access ? structuredClone(messages) : messages,
+          onTextDelta: access ? undefined : input.onTextDelta,
+          session,
           system,
-          tools: [...LIFECYCLE_TOOLS, ...toolMap.values()].map((tool) => ({
+          tools: [...LIFECYCLE_TOOLS, ...tools.values()].map((tool) => ({
             description: tool.description,
             name: tool.name,
             parameters: tool.parameters,
           })),
           turn: input.turn,
         });
+        await access?.check();
         turnUsage = addVoiceUsage(turnUsage, output.usage);
         stamp(`agent.round${round}.generate-done`, {
           ms: Date.now() - modelStartedAt,
@@ -819,7 +885,7 @@ export const createVoiceAgent = <
           round,
           toolCallCount: output.toolCalls?.length ?? 0,
         },
-        session: input.session,
+        session,
         trace: options.trace,
         turn: input.turn,
         type: "agent.model",
@@ -850,7 +916,7 @@ export const createVoiceAgent = <
             context: input.context,
             messages,
             round,
-            session: input.session,
+            session,
             toolCall,
             turn: input.turn,
           });
@@ -905,7 +971,8 @@ export const createVoiceAgent = <
       // closing.
       let endTurnAfterDispatch = false;
       for (const toolCall of appToolCalls) {
-        const tool = toolMap.get(toolCall.name);
+        await access?.check();
+        const tool = tools.get(toolCall.name);
         if (!tool) {
           const missingResult: VoiceAgentToolResult = {
             error: `Unknown voice agent tool: ${toolCall.name}`,
@@ -922,7 +989,7 @@ export const createVoiceAgent = <
               toolCallId: toolCall.id,
               toolName: toolCall.name,
             },
-            session: input.session,
+            session,
             trace: options.trace,
             turn: input.turn,
             type: "agent.tool",
@@ -954,7 +1021,7 @@ export const createVoiceAgent = <
           context: input.context,
           messages,
           round,
-          session: input.session,
+          session,
           toolCall,
           turn: input.turn,
         });
@@ -971,18 +1038,20 @@ export const createVoiceAgent = <
 
         try {
           const toolStartedAt = Date.now();
-          const runtimeResult = options.toolRuntime
-            ? await options.toolRuntime.execute({
-                api: input.api,
-                args: toolCall.args,
-                context: input.context,
-                session: input.session,
-                tool,
-                toolCallId: toolCall.id,
-                signal: input.signal,
-                turn: input.turn,
-              })
-            : undefined;
+          const runtimeResult =
+            options.toolRuntime &&
+            !(access && tool.name === "searchKnowledgeBase")
+              ? await options.toolRuntime.execute({
+                  api: input.api,
+                  args: toolCall.args,
+                  context: input.context,
+                  session,
+                  tool,
+                  toolCallId: toolCall.id,
+                  signal: input.signal,
+                  turn: input.turn,
+                })
+              : undefined;
           if (runtimeResult?.status === "error") {
             throw new Error(runtimeResult.error);
           }
@@ -993,7 +1062,7 @@ export const createVoiceAgent = <
                 api: input.api,
                 args: toolCall.args,
                 context: input.context,
-                session: input.session,
+                session,
                 turn: input.turn,
               });
           const content =
@@ -1027,7 +1096,7 @@ export const createVoiceAgent = <
               toolCallId: toolCall.id,
               toolName: tool.name,
             },
-            session: input.session,
+            session,
             trace: options.trace,
             turn: input.turn,
             type: "agent.tool",
@@ -1075,7 +1144,7 @@ export const createVoiceAgent = <
               toolCallId: toolCall.id,
               toolName: tool.name,
             },
-            session: input.session,
+            session,
             trace: options.trace,
             turn: input.turn,
             type: "agent.tool",
@@ -1116,12 +1185,13 @@ export const createVoiceAgent = <
         transferred: Boolean(output.transfer),
         voicemail: Boolean(output.voicemail),
       },
-      session: input.session,
+      session,
       trace: options.trace,
       turn: input.turn,
       type: "agent.result",
     });
 
+    await access?.check();
     const citations = extractVoiceRAGCitations(toolResults);
 
     return {
@@ -1150,13 +1220,12 @@ export const createVoiceAgent = <
   > = async (input) => {
     let output: VoiceAgentModelOutput<TResult>;
     try {
-      const messages =
-        input.messages ?? createHistoryMessages(input.session, input.turn);
+      const { access, messages, tools, session } = await prepare(input);
       const baseSystem =
         typeof options.system === "function"
           ? await options.system({
               context: input.context,
-              session: input.session,
+              session,
               turn: input.turn,
             })
           : options.system;
@@ -1164,20 +1233,23 @@ export const createVoiceAgent = <
         [baseSystem, input.system]
           .filter((value): value is string => Boolean(value?.trim()))
           .join("\n\n") || undefined;
+      await access?.check();
+      input.signal?.throwIfAborted();
       output = await options.model.generate({
         agentId: options.id,
         context: input.context,
         messages,
-        session: input.session,
+        session,
         signal: input.signal,
         system,
-        tools: [...LIFECYCLE_TOOLS, ...toolMap.values()].map((tool) => ({
+        tools: [...LIFECYCLE_TOOLS, ...tools.values()].map((tool) => ({
           description: tool.description,
           name: tool.name,
           parameters: tool.parameters,
         })),
         turn: input.turn,
       });
+      await access?.check();
     } catch {
       // Aborted (superseded speculation) or any error → unusable; the real turn
       // generates normally.
@@ -1224,8 +1296,10 @@ export const createVoiceAgentSquad = <
         }),
       ) || options.defaultAgentId;
     let agent = agents.get(agentId) ?? defaultAgent;
-    const messages =
-      input.messages ?? createHistoryMessages(input.session, input.turn);
+    const messages = createHistoryMessages(
+      { ...input.session, turns: [] },
+      input.turn,
+    );
     const toolResults: VoiceAgentToolResult[] = [];
     const handoffs: VoiceAgentSquadStateHandoff[] = [];
     const maxHandoffs = Math.max(0, options.maxHandoffsPerTurn ?? 2);

@@ -53,6 +53,7 @@ export type VoiceAssistantMemoryOptions<
   TSession extends VoiceSessionRecord = VoiceSessionRecord,
   TRecord extends VoiceAssistantMemoryRecord = VoiceAssistantMemoryRecord,
 > = {
+  synthetic: true;
   namespace:
     | string
     | ((
@@ -85,7 +86,7 @@ const createMemoryId = (input: {
   assistantId: string;
   key: string;
   namespace: string;
-}) => `${input.assistantId}:${input.namespace}:${input.key}`;
+}) => JSON.stringify([input.assistantId, input.namespace, input.key]);
 
 export const createVoiceAssistantMemoryHandle = async <
   TContext,
@@ -98,6 +99,7 @@ export const createVoiceAssistantMemoryHandle = async <
   session: TSession;
   trace?: VoiceTraceEventStore;
 }): Promise<VoiceAssistantMemoryHandle<TRecord>> => {
+  if (input.memory?.synthetic !== true) throw Error("Use managedVoiceMemory");
   const namespace = await resolveVoiceAssistantMemoryNamespace({
     assistantId: input.assistantId,
     context: input.context,
@@ -105,17 +107,21 @@ export const createVoiceAssistantMemoryHandle = async <
     session: input.session,
   });
   const trace = async (event: Record<string, unknown>) => {
-    await input.trace?.append({
-      at: Date.now(),
-      payload: {
-        assistantId: input.assistantId,
-        namespace,
-        ...event,
-      },
-      scenarioId: input.session.scenarioId,
-      sessionId: input.session.id,
-      type: "assistant.memory",
-    });
+    try {
+      await input.trace?.append({
+        at: Date.now(),
+        payload: {
+          assistantId: input.assistantId,
+          namespace,
+          ...event,
+        },
+        scenarioId: input.session.scenarioId,
+        sessionId: input.session.id,
+        type: "assistant.memory",
+      });
+    } catch {
+      /* Optional fixture tracing cannot undo a completed write. */
+    }
   };
 
   return {
@@ -196,16 +202,19 @@ export const createVoiceAssistantMemoryRecord = <
 };
 export const createVoiceMemoryAssistantMemoryStore = <
   TRecord extends VoiceAssistantMemoryRecord = VoiceAssistantMemoryRecord,
->(): VoiceAssistantMemoryStore<TRecord> => {
+>(options: {
+  synthetic: true;
+}): VoiceAssistantMemoryStore<TRecord> => {
+  if (options?.synthetic !== true) throw Error("Use managedVoiceMemory");
   const records = new Map<string, TRecord>();
 
   return {
     delete: async (input) => {
       records.delete(createMemoryId(input));
     },
-    get: async (input) => records.get(createMemoryId(input)),
+    get: async (input) => structuredClone(records.get(createMemoryId(input))),
     list: async (input) =>
-      [...records.values()]
+      structuredClone([...records.values()])
         .filter(
           (record) =>
             record.assistantId === input.assistantId &&
@@ -221,7 +230,7 @@ export const createVoiceMemoryAssistantMemoryStore = <
         createdAt: input.createdAt ?? existing?.createdAt,
         updatedAt: input.updatedAt,
       }) as TRecord;
-      records.set(id, record);
+      records.set(id, structuredClone(record));
 
       return record;
     },

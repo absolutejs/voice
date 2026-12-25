@@ -245,7 +245,7 @@ test("trace reads restore the canonical database id for historical payloads", as
 
 test("createVoiceDrizzleAssistantMemoryStore upserts by composite key and filters by namespace", async () => {
   const db = await createDrizzleTestDb();
-  const store = createVoiceDrizzleAssistantMemoryStore({ db });
+  const store = createVoiceDrizzleAssistantMemoryStore({ synthetic: true, db });
 
   const created = await store.set({
     assistantId: "support",

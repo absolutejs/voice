@@ -1,3 +1,12 @@
+export {
+  managedVoiceMemory,
+  postgresVoiceMemoryLedger,
+  voiceMemoryDDL,
+  type VoiceMemoryScope,
+  type VoiceMemoryLedger,
+  type VoiceMemoryHost,
+  type VoiceTurnContext,
+} from "./core/context";
 export { managedVoiceRecordings, recordingDDL } from "./core/managedRecordings";
 export type {
   RecordingHost,

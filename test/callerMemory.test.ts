@@ -39,25 +39,25 @@ describe("buildVoiceCallerMemoryNamespace", () => {
         externalId: "ext-1",
         phone: "+14155551212",
       }),
-    ).toBe("caller:ext-1");
+    ).toBe(JSON.stringify(["caller", "externalId", "ext-1"]));
     expect(
       buildVoiceCallerMemoryNamespace({
         email: "a@b.com",
         phone: "+14155551212",
       }),
-    ).toBe("caller:+14155551212");
+    ).toBe(JSON.stringify(["caller", "phone", "+14155551212"]));
     expect(buildVoiceCallerMemoryNamespace({ email: "Alex@Example.com" })).toBe(
-      "caller:alex@example.com",
+      JSON.stringify(["caller", "email", "Alex@Example.com"]),
     );
   });
 
-  test("returns anonymous for missing identity", () => {
-    expect(buildVoiceCallerMemoryNamespace(undefined)).toBe("caller:anonymous");
+  test("rejects missing identity without a session", () => {
+    expect(() => buildVoiceCallerMemoryNamespace(undefined)).toThrow();
   });
 
   test("honors prefix override", () => {
     expect(buildVoiceCallerMemoryNamespace({ phone: "+1" }, "support")).toBe(
-      "support:+1",
+      JSON.stringify(["support", "phone", "+1"]),
     );
   });
 });
@@ -77,14 +77,14 @@ describe("createVoiceCallerMemoryNamespace", () => {
         context: { caller: "user-42" },
         session: baseSession,
       }),
-    ).toBe("caller:user-42");
+    ).toBe(JSON.stringify(["caller", "externalId", "user-42"]));
     expect(
       await resolver({
         assistantId: "a",
         context: {},
         session: baseSession,
       }),
-    ).toBe("caller:anonymous");
+    ).toBe(JSON.stringify(["caller", "session", "s1"]));
   });
 });
 
@@ -93,6 +93,7 @@ describe("summarizeVoiceCallerTranscript", () => {
     const snapshot = await summarizeVoiceCallerTranscript({
       identity: { externalId: "user-42" },
       options: {
+        synthetic: true,
         completion: fakeCompletion(
           JSON.stringify({
             facts: { plan: "Pro" },
@@ -114,6 +115,7 @@ describe("summarizeVoiceCallerTranscript", () => {
     const snapshot = await summarizeVoiceCallerTranscript({
       identity: { phone: "+14155551212" },
       options: {
+        synthetic: true,
         completion: fakeCompletion(
           JSON.stringify({
             facts: { age: 42, plan: "Free" },
@@ -132,7 +134,7 @@ describe("summarizeVoiceCallerTranscript", () => {
     await expect(
       summarizeVoiceCallerTranscript({
         identity: { phone: "+1" },
-        options: { completion: fakeCompletion("not json") },
+        options: { synthetic: true, completion: fakeCompletion("not json") },
         turns: [turn("hi")],
       }),
     ).rejects.toThrow();

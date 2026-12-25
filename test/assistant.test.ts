@@ -350,10 +350,13 @@ test("createVoiceAssistant records guardrail analytics", async () => {
 
 test("createVoiceAssistant memory lifecycle can read and write namespaced facts", async () => {
   const trace = createVoiceMemoryTraceEventStore();
-  const memoryStore = createVoiceMemoryAssistantMemoryStore();
+  const memoryStore = createVoiceMemoryAssistantMemoryStore({
+    synthetic: true,
+  });
   const assistant = createVoiceAssistant({
     id: "support",
     memory: {
+      synthetic: true,
       namespace: ({ session }) => session.id,
       store: memoryStore,
     },

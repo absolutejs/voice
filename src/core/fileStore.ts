@@ -337,7 +337,7 @@ const createMemoryStoreId = (input: {
   assistantId: string;
   key: string;
   namespace: string;
-}) => `${input.assistantId}:${input.namespace}:${input.key}`;
+}) => JSON.stringify([input.assistantId, input.namespace, input.key]);
 
 const readJsonFile = async <T>(path: string) =>
   JSON.parse(await readFile(path, "utf8")) as T;
@@ -398,8 +398,9 @@ export const createStoredVoiceOpsTask = <
 export const createVoiceFileAssistantMemoryStore = <
   TRecord extends VoiceAssistantMemoryRecord = VoiceAssistantMemoryRecord,
 >(
-  options: VoiceFileStoreOptions,
+  options: VoiceFileStoreOptions & { synthetic: true },
 ): VoiceAssistantMemoryStore<TRecord> => {
+  if (options?.synthetic !== true) throw Error("Use managedVoiceMemory");
   const get = async (input: {
     assistantId: string;
     key: string;
