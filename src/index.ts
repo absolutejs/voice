@@ -3234,3 +3234,25 @@ export {
   managedVoiceWorkflowConsole,
   managedVoiceWorkflowWebhook,
 } from "./core/workflowRoutes";
+export {
+  managedVoiceHandoffs,
+  voiceHandoffProposal,
+  createVoiceHandoffProposalTool,
+  type HandoffHost,
+  type HandoffPlan,
+  type HandoffProof,
+  type HandoffRequest,
+  type HandoffStep,
+  type HandoffTransport,
+} from "./core/managedHandoffs";
+export {
+  twilioHandoffControl,
+  syntheticTwilioHandoff,
+  type TwilioHandoffHost,
+} from "./core/twilioHandoffs";
+export {
+  voiceHandoffReceiver,
+  signedHandoffNotifications,
+  syntheticHandoffNotifications,
+  type HandoffRegistration,
+} from "./core/handoffNotifications";

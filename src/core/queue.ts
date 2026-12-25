@@ -599,6 +599,7 @@ export const createVoiceHandoffDeliveryWorker = <
     TDelivery
   >,
 ) => {
+  requireWorkflowFixture();
   const allowedStatuses = options.statuses ?? ["pending", "failed"];
   const leaseMs = Math.max(1, options.leaseMs ?? 30_000);
 
@@ -720,6 +721,7 @@ export const createVoiceHandoffDeliveryWorkerLoop = <
     TDelivery
   >,
 ): VoiceHandoffDeliveryWorkerLoop => {
+  requireWorkflowFixture();
   const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1_000);
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;

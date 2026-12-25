@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import type { StoredVoiceTraceEvent, VoiceTraceEventStore } from "./trace";
@@ -247,9 +248,11 @@ const renderActionSummary = (summary: VoiceHandoffHealthSummary) => {
   ].join("");
 };
 
-export const createVoiceHandoffHealthHTMLHandler =
-  (options: VoiceHandoffHealthHTMLHandlerOptions = {}) =>
-  async ({ query }: { query?: Record<string, string | undefined> }) => {
+export const createVoiceHandoffHealthHTMLHandler = (
+  options: VoiceHandoffHealthHTMLHandlerOptions = {},
+) => {
+  requireWorkflowFixture();
+  return async ({ query }: { query?: Record<string, string | undefined> }) => {
     const summary = await summarizeVoiceHandoffHealth({
       ...options,
       limit:
@@ -273,9 +276,12 @@ export const createVoiceHandoffHealthHTMLHandler =
       },
     });
   };
-export const createVoiceHandoffHealthJSONHandler =
-  (options: VoiceHandoffHealthSummaryOptions = {}) =>
-  async ({ query }: { query?: Record<string, string | undefined> }) =>
+};
+export const createVoiceHandoffHealthJSONHandler = (
+  options: VoiceHandoffHealthSummaryOptions = {},
+) => {
+  requireWorkflowFixture();
+  return async ({ query }: { query?: Record<string, string | undefined> }) =>
     summarizeVoiceHandoffHealth({
       ...options,
       limit:
@@ -289,9 +295,11 @@ export const createVoiceHandoffHealthJSONHandler =
           ? query.status
           : options.status,
     });
+};
 export const createVoiceHandoffHealthRoutes = (
   options: VoiceHandoffHealthRoutesOptions = {},
 ) => {
+  requireWorkflowFixture();
   const path = options.path ?? "/api/voice-handoffs";
   const htmlPath =
     options.htmlPath === undefined ? `${path}/htmx` : options.htmlPath;

@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import type {
   VoiceHandoffAction,
   VoiceHandoffAdapter,
@@ -262,74 +263,77 @@ export const createVoiceWebhookHandoffAdapter = <
   TResult = unknown,
 >(
   options: VoiceWebhookHandoffAdapterOptions<TContext, TSession, TResult>,
-): VoiceHandoffAdapter<TContext, TSession, TResult> => ({
-  actions: options.actions,
-  id: options.id,
-  kind: options.kind ?? "webhook",
-  handoff: async (input) => {
-    const fetchImpl = options.fetch ?? globalThis.fetch;
-    if (typeof fetchImpl !== "function") {
-      return {
-        deliveredTo: options.url,
-        error:
-          "Handoff delivery failed: fetch is not available in this runtime.",
-        status: "failed",
-      };
-    }
-
-    const body = JSON.stringify(
-      (await options.body?.(input)) ?? defaultWebhookBody(input),
-    );
-    const headers: Record<string, string> = {
-      "content-type": "application/json",
-      ...options.headers,
-    };
-    if (options.signingSecret) {
-      const timestamp = String(Date.now());
-      headers["x-absolutejs-timestamp"] = timestamp;
-      headers["x-absolutejs-signature"] = await signHandoffBody({
-        body,
-        secret: options.signingSecret,
-        timestamp,
-      });
-    }
-
-    const controller =
-      options.timeoutMs && options.timeoutMs > 0
-        ? new AbortController()
-        : undefined;
-    const timeout =
-      controller && options.timeoutMs
-        ? setTimeout(() => controller.abort(), options.timeoutMs)
-        : undefined;
-
-    try {
-      const response = await fetchImpl(options.url, {
-        body,
-        headers,
-        method: options.method ?? "POST",
-        signal: controller?.signal,
-      });
-      if (!response.ok) {
+): VoiceHandoffAdapter<TContext, TSession, TResult> => {
+  requireWorkflowFixture();
+  return {
+    actions: options.actions,
+    id: options.id,
+    kind: options.kind ?? "webhook",
+    handoff: async (input) => {
+      const fetchImpl = options.fetch ?? globalThis.fetch;
+      if (typeof fetchImpl !== "function") {
         return {
           deliveredTo: options.url,
-          error: `Handoff delivery failed with response ${response.status}.`,
+          error:
+            "Handoff delivery failed: fetch is not available in this runtime.",
           status: "failed",
         };
       }
 
-      return {
-        deliveredAt: Date.now(),
-        deliveredTo: options.url,
-        status: "delivered",
+      const body = JSON.stringify(
+        (await options.body?.(input)) ?? defaultWebhookBody(input),
+      );
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        ...options.headers,
       };
-    } finally {
-      if (timeout) {
-        clearTimeout(timeout);
+      if (options.signingSecret) {
+        const timestamp = String(Date.now());
+        headers["x-absolutejs-timestamp"] = timestamp;
+        headers["x-absolutejs-signature"] = await signHandoffBody({
+          body,
+          secret: options.signingSecret,
+          timestamp,
+        });
       }
-    }
-  },
-});
+
+      const controller =
+        options.timeoutMs && options.timeoutMs > 0
+          ? new AbortController()
+          : undefined;
+      const timeout =
+        controller && options.timeoutMs
+          ? setTimeout(() => controller.abort(), options.timeoutMs)
+          : undefined;
+
+      try {
+        const response = await fetchImpl(options.url, {
+          body,
+          headers,
+          method: options.method ?? "POST",
+          signal: controller?.signal,
+        });
+        if (!response.ok) {
+          return {
+            deliveredTo: options.url,
+            error: `Handoff delivery failed with response ${response.status}.`,
+            status: "failed",
+          };
+        }
+
+        return {
+          deliveredAt: Date.now(),
+          deliveredTo: options.url,
+          status: "delivered",
+        };
+      } finally {
+        if (timeout) {
+          clearTimeout(timeout);
+        }
+      }
+    },
+  };
+};
 export const deliverVoiceHandoff = async <
   TContext,
   TSession extends VoiceSessionRecord,
@@ -338,6 +342,7 @@ export const deliverVoiceHandoff = async <
   config?: VoiceHandoffConfig<TContext, TSession, TResult>;
   handoff: VoiceHandoffInput<TContext, TSession, TResult>;
 }): Promise<VoiceHandoffFanoutResult | undefined> => {
+  requireWorkflowFixture();
   if (!input.config || input.config.adapters.length === 0) {
     return undefined;
   }
@@ -383,6 +388,7 @@ export const deliverVoiceHandoffDelivery = async <
 >(
   options: VoiceQueuedHandoffDeliveryOptions<TContext, TSession, TResult>,
 ): Promise<VoiceHandoffDeliveryRecord<TContext, TSession, TResult>> => {
+  requireWorkflowFixture();
   const result = await deliverVoiceHandoff({
     config: {
       adapters: options.adapters,
@@ -478,74 +484,78 @@ export const createVoiceTwilioRedirectHandoffAdapter = <
     TSession,
     TResult
   >,
-): VoiceHandoffAdapter<TContext, TSession, TResult> => ({
-  actions: options.actions ?? ["transfer"],
-  id: options.id ?? "twilio-redirect",
-  kind: "twilio-redirect",
-  handoff: async (input) => {
-    const fetchImpl = options.fetch ?? globalThis.fetch;
-    const callSid = await resolveTwilioCallSid(options.callSid, input);
-    if (!callSid) {
-      return {
-        error: "Twilio handoff requires a callSid.",
-        status: "failed",
-      };
-    }
-
-    if (typeof fetchImpl !== "function") {
-      return {
-        error: "Twilio handoff failed: fetch is not available in this runtime.",
-        status: "failed",
-      };
-    }
-
-    const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(
-      options.accountSid,
-    )}/Calls/${encodeURIComponent(callSid)}.json`;
-    const body = new URLSearchParams({
-      Twiml: await (options.buildTwiML?.(input) ??
-        defaultTwilioTransferTwiML(input)),
-    });
-    const auth = btoa(`${options.accountSid}:${options.authToken}`);
-    const controller =
-      options.timeoutMs && options.timeoutMs > 0
-        ? new AbortController()
-        : undefined;
-    const timeout =
-      controller && options.timeoutMs
-        ? setTimeout(() => controller.abort(), options.timeoutMs)
-        : undefined;
-
-    try {
-      const response = await fetchImpl(url, {
-        body,
-        headers: {
-          authorization: `Basic ${auth}`,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        method: "POST",
-        signal: controller?.signal,
-      });
-      if (!response.ok) {
+): VoiceHandoffAdapter<TContext, TSession, TResult> => {
+  requireWorkflowFixture();
+  return {
+    actions: options.actions ?? ["transfer"],
+    id: options.id ?? "twilio-redirect",
+    kind: "twilio-redirect",
+    handoff: async (input) => {
+      const fetchImpl = options.fetch ?? globalThis.fetch;
+      const callSid = await resolveTwilioCallSid(options.callSid, input);
+      if (!callSid) {
         return {
-          deliveredTo: url,
-          error: `Twilio handoff failed with response ${response.status}.`,
+          error: "Twilio handoff requires a callSid.",
           status: "failed",
         };
       }
 
-      return {
-        deliveredAt: Date.now(),
-        deliveredTo: url,
-        metadata: {
-          callSid,
-        },
-        status: "delivered",
-      };
-    } finally {
-      if (timeout) {
-        clearTimeout(timeout);
+      if (typeof fetchImpl !== "function") {
+        return {
+          error:
+            "Twilio handoff failed: fetch is not available in this runtime.",
+          status: "failed",
+        };
       }
-    }
-  },
-});
+
+      const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(
+        options.accountSid,
+      )}/Calls/${encodeURIComponent(callSid)}.json`;
+      const body = new URLSearchParams({
+        Twiml: await (options.buildTwiML?.(input) ??
+          defaultTwilioTransferTwiML(input)),
+      });
+      const auth = btoa(`${options.accountSid}:${options.authToken}`);
+      const controller =
+        options.timeoutMs && options.timeoutMs > 0
+          ? new AbortController()
+          : undefined;
+      const timeout =
+        controller && options.timeoutMs
+          ? setTimeout(() => controller.abort(), options.timeoutMs)
+          : undefined;
+
+      try {
+        const response = await fetchImpl(url, {
+          body,
+          headers: {
+            authorization: `Basic ${auth}`,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          method: "POST",
+          signal: controller?.signal,
+        });
+        if (!response.ok) {
+          return {
+            deliveredTo: url,
+            error: `Twilio handoff failed with response ${response.status}.`,
+            status: "failed",
+          };
+        }
+
+        return {
+          deliveredAt: Date.now(),
+          deliveredTo: url,
+          metadata: {
+            callSid,
+          },
+          status: "delivered",
+        };
+      } finally {
+        if (timeout) {
+          clearTimeout(timeout);
+        }
+      }
+    },
+  };
+};

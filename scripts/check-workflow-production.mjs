@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import * as voice from "../dist/index.js";
 assert.equal(process.env.NODE_ENV, "production");
 for (const name of [
+  "createVoiceTwilioRedirectHandoffAdapter",
+  "createVoiceWebhookHandoffAdapter",
+  "createVoiceHandoffDeliveryWorker",
   "createVoiceOpsRuntime",
   "createVoiceOpsWebhookReceiverRoutes",
   "createVoiceOpsTaskWorker",
