@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { browserRoutes, type ManagedBrowserVoice } from "./browser";
 import { Elysia } from "elysia";
 import { websocket } from "elysia/websocket";
@@ -232,6 +233,7 @@ const buildDefaultControlHandler = (
       if (message.type !== "transfer") {
         return { error: "internal: type mismatch", ok: false, type };
       }
+      requireWorkflowFixture();
       await session.handle.transfer({
         metadata: message.metadata,
         reason: message.reason,
@@ -260,6 +262,7 @@ const buildDefaultControlHandler = (
       if (message.type !== "escalate") {
         return { error: "internal: type mismatch", ok: false, type };
       }
+      requireWorkflowFixture();
       await session.handle.escalate({
         metadata: message.metadata,
         reason: message.reason ?? "monitor-requested-escalation",

@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
 import { assertVoiceEvidence } from "../internal/evidence";
 import { Elysia } from "elysia";
@@ -896,6 +897,7 @@ export const applyVoiceTelephonyOutcome = async <
       await api.complete(result);
       break;
     case "escalate":
+      requireWorkflowFixture();
       await api.escalate({
         metadata: decision.metadata,
         reason: decision.reason ?? "telephony-escalation",
@@ -913,6 +915,7 @@ export const applyVoiceTelephonyOutcome = async <
         return;
       }
 
+      requireWorkflowFixture();
       await api.transfer({
         metadata: decision.metadata,
         reason: decision.reason,

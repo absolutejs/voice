@@ -767,7 +767,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         check(
           response.result &&
             typeof response.result === "object" &&
-            !response.result.transfer,
+            !response.result.transfer &&
+            !("escalate" in response.result),
         );
         await complete(intent.key, response.result, response.evidence);
         await guard("output");

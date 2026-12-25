@@ -6,6 +6,35 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require authorized call control and independently verified handoffs.",
+					"symbols": [
+						"createVoiceWebhookHandoffAdapter",
+						"deliverVoiceHandoff",
+						"deliverVoiceHandoffDelivery",
+						"createVoiceTwilioRedirectHandoffAdapter",
+						"createVoiceHandoffDeliveryWorker",
+						"createVoiceHandoffDeliveryWorkerLoop",
+						"createVoiceTransferCallTool",
+						"createVoiceHandoffHealthHTMLHandler",
+						"createVoiceHandoffHealthJSONHandler",
+						"createVoiceHandoffHealthRoutes",
+						"applyVoiceTelephonyOutcome",
+						"createVoiceMonitorSession",
+						"managedBrowserVoice"
+					],
+					"migration": {
+						"instruction": "Use managedVoiceHandoffs and review legacy inventory offline. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.14.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require transactional post-call operations and verified delivery.",
 					"symbols": [
 						"deliverVoiceIntegrationEvent",

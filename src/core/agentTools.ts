@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { createVoiceAgentTool, type VoiceAgentTool } from "./agent";
 import type {
   VoiceRouteResult,
@@ -141,6 +142,7 @@ export const createVoiceTransferCallTool = <
   VoiceTransferCallToolResult,
   TResult
 > => {
+  requireWorkflowFixture();
   if (options.destinations.length === 0) {
     throw new Error(
       "createVoiceTransferCallTool requires at least one destination.",
