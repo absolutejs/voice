@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { escapeHtml } from "../internal/html";
 import { Elysia } from "elysia";
 import {
@@ -198,6 +199,7 @@ const renderMetricCard = (input: {
 export const createVoiceOpsConsoleRoutes = (
   options: VoiceOpsConsoleRoutesOptions,
 ) => {
+  requireWorkflowFixture();
   const path = options.path ?? "/ops-console";
   const routes = new Elysia({
     name: options.name ?? "absolutejs-voice-ops-console",

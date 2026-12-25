@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { Elysia } from "elysia";
 import type {
   StoredVoiceIntegrationEvent,
@@ -141,7 +142,14 @@ const hasValue = (value: unknown) => {
 };
 
 const matchesReview = (reviewId: string | undefined, id: string | undefined) =>
-  Boolean(reviewId && id && (id === reviewId || id.startsWith(`${reviewId}:`)));
+  Boolean(
+    reviewId &&
+    id &&
+    (id === reviewId ||
+      ["ops", "review.saved", "ops:task.created"].some(
+        (s) => id === reviewId + ":" + s,
+      )),
+  );
 
 const matchesSession = (
   sessionId: string | undefined,
@@ -152,7 +160,7 @@ const matchesSession = (
   return Boolean(
     sessionId &&
     (event.id === sessionId ||
-      event.id.startsWith(`${sessionId}:`) ||
+      event.id === sessionId + ":call.completed" ||
       payloadSessionId === sessionId),
   );
 };
@@ -166,7 +174,7 @@ const matchesIntegrationEvent = (input: {
 
   return (
     matchesReview(input.reviewId, input.event.id) ||
-    payloadReviewId === input.reviewId ||
+    (!!input.reviewId && payloadReviewId === input.reviewId) ||
     matchesSession(input.sessionId, input.event)
   );
 };
@@ -192,6 +200,7 @@ const isPostCallAnalysisReport = (
 export const buildVoicePostCallAnalysisReport = async (
   options: VoicePostCallAnalysisOptions = {},
 ): Promise<VoicePostCallAnalysisReport> => {
+  requireWorkflowFixture();
   const reviews = await asArray(options.reviews);
   const review =
     options.review ??
@@ -199,7 +208,7 @@ export const buildVoicePostCallAnalysisReport = async (
       options.reviewId
         ? candidate.id === options.reviewId
         : options.sessionId
-          ? candidate.id.startsWith(`${options.sessionId}:`)
+          ? candidate.id === options.sessionId + ":review"
           : false,
     );
   const reviewId = options.reviewId ?? review?.id;

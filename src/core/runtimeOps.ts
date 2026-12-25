@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import {
   applyVoiceOpsTaskAssignmentRule,
   applyVoiceOpsTaskPolicy,
@@ -242,6 +243,7 @@ export const recordVoiceRuntimeOps = async <
   session: TSession;
   target?: string;
 }) => {
+  requireWorkflowFixture();
   if (!input.config) {
     return;
   }

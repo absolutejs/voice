@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import type {
   VoiceCallDisposition,
   VoiceSessionRecord,
@@ -364,6 +365,7 @@ export const deliverVoiceIntegrationEvent = async (input: {
   event: StoredVoiceIntegrationEvent;
   webhook: VoiceIntegrationWebhookConfig;
 }): Promise<StoredVoiceIntegrationEvent> => {
+  requireWorkflowFixture();
   const previousAttempts = input.event.deliveryAttempts ?? 0;
   const matchesConfiguredTypes =
     input.webhook.eventTypes === undefined

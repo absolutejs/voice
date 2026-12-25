@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import {
   buildVoiceOpsTaskFromSLABreach,
   createVoiceTaskCreatedEvent,
@@ -175,6 +176,7 @@ export const createVoiceOpsRuntime = <
 >(
   config: VoiceOpsRuntimeConfig<TContext, TSession, TResult>,
 ): VoiceOpsRuntime<TContext, TSession, TResult> => {
+  requireWorkflowFixture();
   let webhookLoop: VoiceWebhookDeliveryWorkerLoop | undefined;
   let sinkLoop: VoiceIntegrationSinkWorkerLoop | undefined;
   let taskLoop: VoiceOpsTaskProcessorWorkerLoop | undefined;

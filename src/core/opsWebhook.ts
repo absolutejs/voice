@@ -1,3 +1,4 @@
+import { requireWorkflowFixture } from "./workflowFixtures";
 import { Elysia } from "elysia";
 import type {
   StoredVoiceIntegrationEvent,
@@ -205,6 +206,7 @@ export const createVoiceOpsWebhookEnvelope = async (input: {
 export const createVoiceOpsWebhookReceiverRoutes = (
   options: VoiceOpsWebhookReceiverRoutesOptions = {},
 ) => {
+  requireWorkflowFixture();
   const path = options.path ?? "/api/voice-ops/webhook";
 
   return new Elysia().post(
@@ -248,8 +250,9 @@ export const createVoiceOpsWebhookReceiverRoutes = (
 };
 export const createVoiceOpsWebhookSink = (
   options: VoiceOpsWebhookSinkOptions,
-): VoiceIntegrationSink =>
-  createVoiceIntegrationHTTPSink<VoiceOpsWebhookEnvelope>({
+): VoiceIntegrationSink => {
+  requireWorkflowFixture();
+  return createVoiceIntegrationHTTPSink<VoiceOpsWebhookEnvelope>({
     ...options,
     body: ({ event }) =>
       createVoiceOpsWebhookEnvelope({
@@ -262,6 +265,7 @@ export const createVoiceOpsWebhookSink = (
       }),
     kind: options.kind ?? "ops-webhook",
   });
+};
 export const verifyVoiceOpsWebhookSignature = async (input: {
   body: string;
   now?: number;

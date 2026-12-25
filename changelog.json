@@ -6,6 +6,55 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require transactional post-call operations and verified delivery.",
+					"symbols": [
+						"deliverVoiceIntegrationEvent",
+						"createVoiceIntegrationSinkWorker",
+						"createVoiceIntegrationSinkWorkerLoop",
+						"createVoiceOpsTaskProcessorWorker",
+						"createVoiceOpsTaskProcessorWorkerLoop",
+						"createVoiceOpsTaskWorker",
+						"createVoiceWebhookDeliveryWorker",
+						"createVoiceWebhookDeliveryWorkerLoop",
+						"createVoiceOpsRuntime",
+						"createVoiceCRMActivitySink",
+						"createVoiceHelpdeskTicketSink",
+						"createVoiceHubSpotTaskSink",
+						"createVoiceHubSpotTaskSyncSinks",
+						"createVoiceHubSpotTaskUpdateSink",
+						"createVoiceIntegrationHTTPSink",
+						"createVoiceLinearIssueSink",
+						"createVoiceLinearIssueSyncSinks",
+						"createVoiceLinearIssueUpdateSink",
+						"createVoiceZendeskTicketSink",
+						"createVoiceZendeskTicketSyncSinks",
+						"createVoiceZendeskTicketUpdateSink",
+						"deliverVoiceIntegrationEventToSinks",
+						"recordVoiceRuntimeOps",
+						"buildVoicePostCallAnalysisReport",
+						"createVoiceOpsWebhookReceiverRoutes",
+						"createVoiceOpsWebhookSink",
+						"createVoiceOpsRecoveryRoutes",
+						"createVoiceOpsConsoleRoutes",
+						"createVoiceOpsStatusRoutes",
+						"buildVoiceOperationsRecord",
+						"createVoiceOperationsRecordRoutes",
+						"createVoiceLiveOpsController",
+						"createVoicePostCallSurvey"
+					],
+					"migration": {
+						"instruction": "Use managedVoiceWorkflows and review legacy inventory offline. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.13.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require scoped diagnostic exports, protected storage and reviewed retention.",
 					"symbols": [
 						"createVoiceAuditTrailRoutes",
