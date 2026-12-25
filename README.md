@@ -381,7 +381,7 @@ These are the primitive-first paths a Vapi-style buyer usually needs. Each path 
 | Guardrails and policy checks  | `createVoiceGuardrailPolicy(...)`, `createVoiceGuardrailRuntime(...)`, and `createVoiceGuardrailRoutes(...)` | live assistant/tool enforcement, blocking/warning decisions, redacted content, `assistant.guardrail` trace events | guardrail JSON/Markdown routes and operations record traces             |
 | Provider routing and fallback | provider routers, health checks, simulation controls                                                         | provider contract matrix, provider-stage traces, latency SLO reports                                              | provider contract hooks/composables/services/widgets                    |
 | Production operations         | ops status, ops recovery, production readiness, delivery runtime                                             | readiness gates, recovery report, incident Markdown, delivery queues                                              | ops action center, delivery runtime UI, operations record               |
-| Outbound campaigns            | `createVoiceCampaignRoutes(...)`                                                                             | recipient validation, consent/dedupe, carrier dry-run, campaign readiness                                         | campaign routes and operations-record-linked attempt proof              |
+| Outbound campaigns            | `managedVoiceCampaigns(...)`                                                                             | recipient validation, consent/dedupe, carrier dry-run, campaign readiness                                         | campaign routes and operations-record-linked attempt proof              |
 | Simulation before launch      | `createVoiceSimulationSuiteRoutes(...)`                                                                      | scenarios, evals, tool contracts, outcome contracts, baselines                                                    | simulation-suite HTML/JSON and linked operations records                |
 | Compliance controls           | runtime storage, audit logger, data-control routes                                                           | retention dry-run, redacted audit export, zero-retention policy, deploy gate                                      | data-control HTML/JSON and audit/export routes                          |
 
@@ -925,115 +925,19 @@ The UI should keep the scheduling flow simple: microphone, transcript, selected 
 
 This recipe covers the hosted-platform expectations that matter for appointment scheduling: scheduling tools, deterministic tool proof, post-call confirmation work, outcome validation, simulation proof, production readiness, and one call-log replacement for debugging.
 
-## Use-Case Recipe: Campaign Outreach
+## Outbound campaign migration for Voice 0.4
 
-Use this path when you need Retell/Bland-style outbound outreach without handing recipients, consent proof, attempt policy, carrier outcomes, or debugging records to a hosted campaign dashboard. The package gives you campaign primitives; your app decides who can upload recipients, when workers run, which carrier dials, and how campaign results sync back to your product.
+Use managedVoiceCampaigns for live calls. The earlier campaign runner, routes and raw carrier clients are offline fixtures. They require synthetic set to true and the raw clients require a mock transport. Do not expose fixture routes or pass real transports or secrets to tests.
 
-The production shape is:
+1. Stop all previous workers and disable legacy write endpoints. Inventory each tenant's campaign, attempt, provider and business IDs, pending work, approvals and billing holds. Quarantine the old records privately. Verify the inventory independently, including ownership, stopped workers and completeness. Run adopt once per tenant with its SHA-256 inventory digest, every historical operation key and reviewed evidence. Include a reviewed empty inventory on new installations. Preserve the original evidence offline. Never convert prior grants into new authority.
+2. Apply campaignLedgerDDL and Billing's providerBudgetPostgresSchemaSql to one private PostgreSQL database. Configure immutable Billing policies with createProviderBudget. Supply postgresCampaignLedger with authenticated encryption bound to the supplied tenant and revision context. Keep keys outside the database. A custom CampaignLedger must lock each tenant through commit and include Billing in that transaction. Never retry its callback. The reference implementation serializes one protected document per tenant with a 16 MiB plaintext limit. Monitor capacity and move to a larger transactional implementation well before this limit. Preserve replay records and reserve space for reconciliation.
+3. Supply verified identity and authorize every action on the exact tenant, actor and request. Check the immutable grant, business key, current destination ownership, purpose, consent revision, suppression lists, caller ID, local rules, current approved carrier terms and Billing scope in permission. Hold the relevant locks in the supplied transaction. Verify a single-use grant against the supplied digest. Use a new grant and key for each separately approved attempt. Configure consistent tenant limits across workers. Windows are same-day hours in the recipient's verified time zone. Enforce holidays, jurisdiction and any tighter restrictions in the host. Use an external durable queue for wakeups and track every key for lookup.
+4. Configure voiceCarrierGateway on the trusted server per approved account. Use a dedicated credential, fixed reviewed HTTPS answer URL for Twilio or Plivo, or a Telnyx connection ID. Keep call control immutable and prohibit transfers, extra legs or features outside the cap. Require binding, expiring all-in USD terms for the exact destination and duration. No generic price estimate qualifies. The package submits once with a provider time limit. A custom gateway must initiate synchronously under the dispatch lock, enforce both caps, respect cancellation and disable hidden retries.
+5. Supply independent authenticated active and evidence lookups. Bind the direct Twilio SID, Telnyx call control ID or Plivo request UUID to the exact request and account. Resolve Plivo's live call UUID independently. Check every billed leg and ancillary cost against the final provider record. Return integer USD micros, duration, terminal disposition and a non-secret evidence reference. Hold incomplete evidence. Never infer the final bill from submission, a webhook alone or elapsed time.
+6. Enqueue a freshly enrolled CampaignCall. Dispatch its key once and reconcile by key until the verified final charge settles. Inspect unresolved starts after any failure. Review requires a verified stopped worker and independently audited evidence bound to the original digest. Confirm an exact carrier receipt or prove no effect. A completed, busy or unanswered attempt never automatically redials. A new call needs a new approved operation. Billing records overruns and freezes the affected policy.
+7. Cancel by campaign ID. This permanently closes admission, signals same-process submissions and requests termination for known live calls. Forward cancellation across worker processes. Reconcile every unresolved key, including late receipts. Verify failed or ambiguous hangups independently. Never assume cancellation stopped billing. Keep audit evidence and revocations outside the restore domain.
 
-1. Store campaigns in app-owned storage.
-2. Import recipients with consent checks, phone validation, dedupe, variables, and rejected-row evidence.
-3. Configure campaign policy for max attempts, concurrency, attempt windows, quiet hours, rate limits, and retry backoff.
-4. Use a carrier dialer or your own dialer function, then apply Twilio/Telnyx/Plivo webhook outcomes back to attempts.
-5. Expose campaign routes, observability, readiness proof, production readiness, and operations-record links for every attempted call.
-
-```ts
-import { Elysia } from "elysia";
-import {
-  createVoiceCampaignRoutes,
-  createVoiceFileRuntimeStorage,
-  createVoiceOperationsRecordRoutes,
-  createVoiceProductionReadinessRoutes,
-  createVoiceReadinessProfile,
-  createVoiceSQLiteCampaignStore,
-  runVoiceCampaignReadinessProof,
-} from "@absolutejs/voice";
-
-const runtime = createVoiceFileRuntimeStorage({
-  directory: ".voice-runtime/campaign-outreach",
-});
-
-const campaigns = createVoiceSQLiteCampaignStore({
-  path: ".voice-runtime/campaigns.sqlite",
-});
-
-const app = new Elysia()
-  .use(
-    createVoiceCampaignRoutes({
-      htmlPath: "/voice/campaigns",
-      operationsRecordHref: "/voice-operations/:sessionId",
-      path: "/api/voice/campaigns",
-      store: campaigns,
-      title: "Renewal Outreach",
-    }),
-  )
-  .use(
-    createVoiceOperationsRecordRoutes({
-      htmlPath: "/voice-operations/:sessionId",
-      path: "/api/voice-operations/:sessionId",
-      store: runtime.traces,
-    }),
-  )
-  .use(
-    createVoiceProductionReadinessRoutes({
-      ...createVoiceReadinessProfile("phone-agent", {
-        campaignReadiness: () =>
-          runVoiceCampaignReadinessProof({
-            store: campaigns,
-          }),
-        explain: true,
-      }),
-      links: {
-        campaigns: "/voice/campaigns",
-        operationsRecords: "/voice-operations/:sessionId",
-      },
-      store: runtime.traces,
-    }),
-  );
-
-await fetch("/api/voice/campaigns", {
-  body: JSON.stringify({
-    maxAttempts: 3,
-    maxConcurrentAttempts: 10,
-    name: "Renewal outreach",
-    schedule: {
-      attemptWindow: { startHour: 9, endHour: 17 },
-      quietHours: { startHour: 12, endHour: 13 },
-      rateLimit: { maxAttempts: 60, windowMs: 60_000 },
-      retryPolicy: { backoffMs: [5 * 60_000, 30 * 60_000] },
-    },
-  }),
-  headers: { "content-type": "application/json" },
-  method: "POST",
-});
-
-await fetch("/api/voice/campaigns/campaign-1/recipients/import", {
-  body: JSON.stringify({
-    csv: `id,name,phone,consent,segment
-recipient-1,Ada,+15550001001,yes,trial
-recipient-2,Grace,+15550001002,true,enterprise
-recipient-3,Linus,not-a-phone,yes,partner
-recipient-4,Barbara,+15550001004,no,trial`,
-    metadataColumns: ["segment"],
-    requireConsent: true,
-    variableColumns: ["segment"],
-  }),
-  headers: { "content-type": "application/json" },
-  method: "POST",
-});
-
-await fetch("/api/voice/campaigns/campaign-1/enqueue", {
-  method: "POST",
-});
-```
-
-Use `/api/voice/campaigns/campaign-1/tick` for manual workers or `createVoiceCampaignWorkerLoop(...)` when the app should continuously drain eligible recipients. The runtime enforces the campaign policy on each tick, so parallel workers do not double-start recipients and attempts respect quiet hours, rate limits, retry backoff, and max attempts.
-
-For production carrier dialing, pass a `dialer` to `createVoiceCampaignRoutes(...)`: `createVoiceTwilioCampaignDialer(...)`, `createVoiceTelnyxCampaignDialer(...)`, `createVoicePlivoCampaignDialer(...)`, or a custom dialer that starts the call and returns an external call id. Run `runVoiceCampaignDialerProof(...)` before live traffic to dry-run carrier request metadata and webhook outcome application.
-
-The UI should show `/voice/campaigns`, `/voice/campaigns/observability`, `/api/voice/campaigns/readiness-proof`, `/production-readiness`, and operations-record links for recent attempts. If a recipient failed, the operator should open the campaign attempt, follow `/voice-operations/:sessionId`, and see the same trace/review/task/audit context used by support and phone-agent flows.
-
-This recipe covers the hosted-platform expectations that matter for campaign outreach: recipient import evidence, consent/dedupe checks, scheduling policy, worker-safe attempts, carrier dry-run proof, webhook outcome mapping, queue observability, readiness gating, and call-log replacement links.
+See the [Twilio Call resource](https://www.twilio.com/docs/voice/api/call-resource), [Telnyx Dial](https://developers.telnyx.com/api-reference/call-commands/dial) and [Plivo Calls](https://www.plivo.com/docs/voice/api/calls) for carrier identifiers and limits.
 
 ## Use-Case Recipe: Meeting Recorder
 
@@ -1328,7 +1232,7 @@ If a team is already evaluating Vapi, map the dashboard concepts to AbsoluteJS p
 | Post-call analysis               | reviews, outcomes, ops tasks, handoff deliveries, integration events, webhook/audit sinks, and outcome contracts                                             |
 | Simulation testing               | `createVoiceSimulationSuiteRoutes(...)` with scenarios, fixtures, tool contracts, outcome contracts, and baseline comparison                                 |
 | Production monitoring            | `createVoiceProductionReadinessRoutes(...)`, `createVoiceOpsRecoveryRoutes(...)`, ops status, latency SLO gates, provider health, and delivery runtime proof |
-| Campaigns                        | `createVoiceCampaignRoutes(...)`, recipient import, scheduling controls, carrier dialer proof, and campaign readiness                                        |
+| Campaigns                        | `managedVoiceCampaigns(...)`, recipient import, scheduling controls, carrier dialer proof, and campaign readiness                                        |
 | Compliance controls              | self-hosted storage, redaction defaults, retention plans, audit exports, data-control routes, and provider-key ownership                                     |
 
 The practical difference is ownership. In Vapi-style systems, the assistant, call log, tool execution, and operational dashboard live primarily in the vendor platform. With AbsoluteJS Voice, those same surfaces are route handlers, stores, reports, hooks, and contracts inside the AbsoluteJS app.
@@ -1356,7 +1260,7 @@ Use this checklist when a buyer asks whether AbsoluteJS Voice covers the practic
 | Can I debug a bad call?                 | `/voice-operations/:sessionId`, session replay, trace timeline, incident Markdown, delivery attempts, and provider decisions     |
 | Can I monitor production health?        | `/production-readiness`, `/ops-recovery`, `/api/production-readiness/gate`, provider SLOs, and delivery runtime proof            |
 | Can I test before live traffic?         | `/voice/simulations`, scenario fixtures, tool contracts, outcome contracts, provider routing contracts, and eval baselines       |
-| Can I run outbound campaigns?           | `createVoiceCampaignRoutes(...)`, campaign readiness proof, carrier dry-run proof, retry/quiet-hours/rate-limit evidence         |
+| Can I run outbound campaigns?           | `managedVoiceCampaigns(...)`, campaign readiness proof, carrier dry-run proof, retry/quiet-hours/rate-limit evidence         |
 | Can operators intervene?                | Live-ops routes, action-center helpers, pause/resume/takeover runtime controls, and operator action audit history                |
 | Can I own compliance evidence?          | `/data-control`, redacted audit export, retention dry-run/apply routes, provider-key recommendations, and customer-owned storage |
 | Can I export logs to my infrastructure? | `/voice/observability-export`, delivery receipts, artifact index, replay proof, S3/SQLite/Postgres/file/webhook destinations     |
@@ -2177,111 +2081,6 @@ app.use(
 
 The suite rolls up session quality, scenario evals, fixture simulations, tool contracts, and outcome contracts into one pass/fail report. It is the code-owned equivalent of "test this voice flow before production" without requiring a hosted voice-agent dashboard.
 
-## Self-Hosted Campaigns
-
-Use `createVoiceCampaignRoutes(...)` when you need Retell/Bland-style outbound campaign primitives without giving a hosted dialer ownership of recipients, attempts, outcomes, or readiness proof.
-
-```ts
-import {
-  createVoiceCampaignRoutes,
-  createVoiceProductionReadinessRoutes,
-  createVoiceReadinessProfile,
-  createVoiceSQLiteCampaignStore,
-  runVoiceCampaignReadinessProof,
-} from "@absolutejs/voice";
-
-const campaigns = createVoiceSQLiteCampaignStore({
-  path: ".voice-runtime/campaigns.sqlite",
-});
-
-app.use(
-  createVoiceCampaignRoutes({
-    htmlPath: "/voice/campaigns",
-    path: "/api/voice/campaigns",
-    store: campaigns,
-    title: "Outbound Campaigns",
-  }),
-);
-```
-
-The campaign runtime gives you explicit primitives instead of a campaign app kit:
-
-- `importVoiceCampaignRecipients(...)`: validates CSV/JSON rows, phone numbers, consent, duplicates, variables, and metadata.
-- `VoiceCampaignRuntime.importRecipients(...)`: persists accepted recipients and returns rejected-row evidence.
-- `tick(...)`: enforces campaign status, max concurrency, attempt windows, quiet hours, rolling rate limits, retry backoff, and `maxAttempts`.
-- `pause(...)`, `resume(...)`, `cancel(...)`: operator-safe campaign controls.
-- `applyVoiceCampaignTelephonyOutcome(...)`: maps Twilio/Telnyx/Plivo webhook decisions back into campaign attempts.
-- `buildVoiceCampaignObservabilityReport(...)`: queue depth, active attempts, leases, attempt rates, failures, and stuck work.
-
-Import recipients through the route API:
-
-```ts
-await fetch("/api/voice/campaigns/campaign-1/recipients/import", {
-  body: JSON.stringify({
-    csv: `id,name,phone,consent,segment
-recipient-1,Ada,+15550001001,yes,trial
-recipient-2,Grace,+15550001002,true,enterprise`,
-    requireConsent: true,
-    variableColumns: ["segment"],
-  }),
-  headers: {
-    "content-type": "application/json",
-  },
-  method: "POST",
-});
-```
-
-Create campaigns with scheduling controls:
-
-```ts
-await runtime.create({
-  maxAttempts: 3,
-  maxConcurrentAttempts: 10,
-  name: "Renewal outreach",
-  schedule: {
-    attemptWindow: { startHour: 9, endHour: 17 },
-    quietHours: { startHour: 12, endHour: 13 },
-    rateLimit: { maxAttempts: 60, windowMs: 60_000 },
-    retryPolicy: { backoffMs: [5 * 60_000, 30 * 60_000] },
-  },
-});
-```
-
-Certify the campaign path without live carrier traffic:
-
-```ts
-const campaignReadiness = await runVoiceCampaignReadinessProof({
-  store: campaigns,
-});
-
-if (!campaignReadiness.ok) {
-  throw new Error(
-    campaignReadiness.checks
-      .filter((check) => check.status !== "pass")
-      .map((check) => check.name)
-      .join("\n"),
-  );
-}
-```
-
-Pass that proof into production readiness so campaign regressions block deploys:
-
-```ts
-app.use(
-  createVoiceProductionReadinessRoutes({
-    ...createVoiceReadinessProfile("phone-agent", {
-      campaignReadiness: () =>
-        runVoiceCampaignReadinessProof({
-          store: campaigns,
-        }),
-      explain: true,
-    }),
-    store: runtime.traces,
-  }),
-);
-```
-
-For carrier-specific outbound dialing, use `createVoiceTwilioCampaignDialer(...)`, `createVoiceTelnyxCampaignDialer(...)`, or `createVoicePlivoCampaignDialer(...)` as the campaign `dialer`. `runVoiceCampaignDialerProof(...)` dry-runs those provider requests with intercepted fetch calls and synthetic webhook outcomes, so you can prove metadata and outcome application before a real campaign sends traffic.
 
 ## Phone Voice Agent In 20 Minutes
 

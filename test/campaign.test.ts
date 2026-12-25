@@ -121,6 +121,7 @@ recipient-5,Ken,+15550001005,true,Arlington,partner`,
 
 test("campaign runtime imports accepted recipients and returns rejected row evidence", async () => {
   const runtime = createVoiceCampaign({
+    synthetic: true,
     store: createVoiceMemoryCampaignStore(),
   });
   const campaign = await runtime.create({
@@ -176,6 +177,7 @@ test("createVoiceCampaignWorker leases campaigns so parallel workers do not doub
     releaseDialer = resolve;
   });
   const runtime = createVoiceCampaign({
+    synthetic: true,
     dialer: async () => {
       dialed += 1;
       dialerStarted();
@@ -227,6 +229,7 @@ test("createVoiceCampaignWorker leases campaigns so parallel workers do not doub
 
 test("campaign tick retries pending failed recipients until max attempts", async () => {
   const runtime = createVoiceCampaign({
+    synthetic: true,
     dialer: () => {
       throw new Error("carrier busy");
     },
@@ -274,6 +277,7 @@ test("campaign tick retries pending failed recipients until max attempts", async
 test("campaign tick enforces attempt windows quiet hours and rate limits", async () => {
   let now = Date.UTC(2026, 0, 5, 8, 0, 0);
   const runtime = createVoiceCampaign({
+    synthetic: true,
     now: () => now,
     store: createVoiceMemoryCampaignStore(),
   });
@@ -345,6 +349,7 @@ test("campaign tick enforces attempt windows quiet hours and rate limits", async
 test("campaign tick enforces retry backoff before another attempt", async () => {
   let now = 1_000;
   const runtime = createVoiceCampaign({
+    synthetic: true,
     dialer: () => {
       throw new Error("carrier busy");
     },
@@ -432,6 +437,7 @@ test("runVoiceCampaignReadinessProof certifies campaign import scheduling and re
 
 test("createVoiceCampaignRoutes exposes campaign readiness proof", async () => {
   const app = createVoiceCampaignRoutes({
+    synthetic: true,
     store: createVoiceMemoryCampaignStore(),
   });
   const response = await app.handle(
@@ -557,6 +563,7 @@ test("createVoiceCampaignRoutes links recent attempts to operations records", as
     ],
   });
   const app = createVoiceCampaignRoutes({
+    synthetic: true,
     operationsRecordHref: "/voice-operations/:sessionId",
     store,
   });
@@ -676,6 +683,7 @@ test("buildVoiceCampaignObservabilityReport surfaces queue, leases, rates, failu
 test("applyVoiceCampaignTelephonyOutcome completes running attempts from external call ids", async () => {
   const store = createVoiceMemoryCampaignStore();
   const runtime = createVoiceCampaign({
+    synthetic: true,
     dialer: ({ attempt }) => ({
       externalCallId: `call-${attempt.id}`,
       status: "running",
@@ -761,6 +769,7 @@ test("applyVoiceCampaignTelephonyOutcome completes running attempts from externa
 test("applyVoiceCampaignTelephonyOutcome can resolve campaign attempts from webhook metadata", async () => {
   const store = createVoiceMemoryCampaignStore();
   const runtime = createVoiceCampaign({
+    synthetic: true,
     store,
   });
   const campaign = await runtime.create({
@@ -833,6 +842,7 @@ test("applyVoiceCampaignTelephonyOutcome can resolve campaign attempts from webh
 test("createVoiceCampaignTelephonyOutcomeRecorder applies outcomes and keeps capped snapshots", async () => {
   const store = createVoiceMemoryCampaignStore();
   const runtime = createVoiceCampaign({
+    synthetic: true,
     store,
   });
   const campaign = await runtime.create({
@@ -933,6 +943,7 @@ test("createVoiceCampaignTelephonyOutcomeRecorder applies outcomes and keeps cap
 test("createVoiceCampaignWorkerLoop exposes manual ticks and lifecycle state", async () => {
   const store = createVoiceMemoryCampaignStore();
   const runtime = createVoiceCampaign({
+    synthetic: true,
     store,
   });
   const campaign = await runtime.create({

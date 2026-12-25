@@ -302,6 +302,7 @@ export type VoiceCampaignSummary = {
 };
 
 export type VoiceCampaignRuntimeOptions = {
+  synthetic: true;
   dialer?: VoiceCampaignDialer;
   now?: () => number;
   store: VoiceCampaignStore;
@@ -1071,6 +1072,8 @@ const runtimeAddRecipients = async (
 export const createVoiceCampaign = (
   options: VoiceCampaignRuntimeOptions,
 ): VoiceCampaignRuntime => {
+  if (options.synthetic !== true)
+    throw Error("Use managedVoiceCampaigns for live calls");
   const { store } = options;
   const now = options.now ?? Date.now;
 
@@ -1343,6 +1346,7 @@ export const createVoiceCampaignWorker = (
   const runtime =
     options.runtime ??
     createVoiceCampaign({
+      synthetic: true,
       store: options.store ?? createVoiceMemoryCampaignStore(),
     });
   const statuses = options.statuses ?? ["running"];
@@ -1558,6 +1562,7 @@ export const applyVoiceCampaignTelephonyOutcome = async <TResult = unknown>(
     options.runtime ??
     (options.store
       ? createVoiceCampaign({
+          synthetic: true,
           store: options.store,
         })
       : undefined);
@@ -1742,6 +1747,7 @@ export const runVoiceCampaignProof = async (
   const runtime =
     options.runtime ??
     createVoiceCampaign({
+      synthetic: true,
       dialer: ({ attempt, recipient }) => ({
         externalCallId: `proof-call-${attempt.id}`,
         metadata: {
@@ -1900,6 +1906,7 @@ export const runVoiceCampaignReadinessProof = async (
   const store = options.store ?? createVoiceMemoryCampaignStore();
   let now = Date.UTC(2026, 0, 5, 8, 0, 0);
   const runtime = createVoiceCampaign({
+    synthetic: true,
     store,
     dialer: ({ attempt }) => ({
       externalCallId: `campaign-readiness-${attempt.id}`,
@@ -1948,6 +1955,7 @@ recipient-no-consent,Barbara,+15550001004,no,delta`,
 
   let retryNow = 1_000;
   const retryRuntime = createVoiceCampaign({
+    synthetic: true,
     store,
     dialer: () => {
       throw new Error("carrier busy");

@@ -6,6 +6,31 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require managed outbound campaigns with protected PostgreSQL claims, live consent, verified carrier settlement and durable Billing. Reserve legacy dialers for synthetic fixtures.",
+					"symbols": [
+						"createVoiceCampaign",
+						"createVoiceCampaignRoutes",
+						"createVoiceTwilioCampaignDialer",
+						"createVoiceTelnyxCampaignDialer",
+						"createVoicePlivoCampaignDialer",
+						"VoiceCampaignRuntimeOptions",
+						"VoiceTwilioCampaignDialerOptions",
+						"VoiceTelnyxCampaignDialerOptions",
+						"VoicePlivoCampaignDialerOptions"
+					],
+					"migration": {
+						"instruction": "Stop old workers and review the offline inventory. Adopt replay fences and use managedVoiceCampaigns with fresh enrollment. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.4.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Protect recording capture, retention and reviewed exports with live consent and PostgreSQL.",
 					"symbols": [
 						"createVoiceSession",
