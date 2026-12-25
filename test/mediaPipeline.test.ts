@@ -166,8 +166,12 @@ describe("media pipeline calibration", () => {
     });
 
     transport.onFrame((frame) => received.push(frame.id));
+    const gate = Promise.withResolvers<void>();
+    transport.onFrame(async () => {
+      await gate.promise;
+    });
     await transport.connect?.();
-    await transport.receive(
+    const first = transport.receive(
       createMediaFrame({
         format: raw24k,
         id: "input-1",
@@ -175,7 +179,8 @@ describe("media pipeline calibration", () => {
         source: "browser",
       }),
     );
-    await transport.receive(
+    expect(transport.report().backpressureEvents).toBe(0);
+    const second = transport.receive(
       createMediaFrame({
         format: raw24k,
         id: "input-2",
@@ -183,6 +188,8 @@ describe("media pipeline calibration", () => {
         source: "browser",
       }),
     );
+    gate.resolve();
+    await Promise.all([first, second]);
     await transport.send(
       createMediaFrame({
         format: raw24k,

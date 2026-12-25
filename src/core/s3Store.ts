@@ -165,8 +165,9 @@ type StoredRecordingMetadata = {
 };
 
 export const createVoiceS3RecordingStore = (
-  options: VoiceS3RecordingStoreOptions,
+  options: VoiceS3RecordingStoreOptions & { synthetic: true },
 ): VoiceRecordingStore => {
+  if (options?.synthetic !== true) throw Error("Recording fixtures only");
   const client = options.client ?? new Bun.S3Client(options);
   const keyPrefix = normalizeRecordingKeyPrefix(options.keyPrefix);
   const publicUrlBase = options.publicUrlBase?.replace(/\/+$/, "");

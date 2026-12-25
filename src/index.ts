@@ -1,3 +1,12 @@
+export { managedVoiceRecordings, recordingDDL } from "./core/managedRecordings";
+export type {
+  RecordingHost,
+  RecordingPermit,
+  RecordingScope,
+  RecordingPlan,
+  RecordingTrack,
+} from "./core/managedRecordings";
+export type { VoiceSessionRecordingConfig } from "./core/types";
 export { voice } from "./core/plugin";
 export {
   applyVoiceCampaignTelephonyOutcome,

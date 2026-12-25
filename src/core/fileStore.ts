@@ -1126,8 +1126,9 @@ type StoredRecordingMetadata = {
 };
 
 export const createVoiceFileRecordingStore = (
-  options: VoiceFileStoreOptions,
+  options: VoiceFileStoreOptions & { synthetic: true },
 ): VoiceRecordingStore => {
+  if (options?.synthetic !== true) throw Error("Recording fixtures only");
   const ensureDir = async () => {
     await mkdir(options.directory, { recursive: true });
   };

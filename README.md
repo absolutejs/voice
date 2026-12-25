@@ -5441,3 +5441,27 @@ The MCP bridge accepts a structural SDK client. Scope client policies separately
 ## Development runtime
 
 BVM selects `1.4.5+absolute.2` from `.bun-version`. CI and publishing use the same patched build. Run `bun --version` in the checkout to verify your local selection. Deployments must select their own runtime. For WebSocket credential diagnostics, use a build that reports HTTP status on failed upgrades, such as this pinned build.
+
+## Recording migration for Voice 0.3
+
+Stop old writers before enabling capture. The memory, file and S3 recording stores and standalone redaction helpers now require explicit synthetic fixtures. Their output cannot authorize a live export. Keep raw audio, URLs, transcripts and approval details out of logs and public APIs.
+
+1. Apply recordingDDL to private PostgreSQL. Use managedVoiceRecordings(host). Pin verified tenant, session, actor, consent revision, purpose and absolute expiry in identity. Use a fresh session ID per capture. Supply maxRetentionMs up to 365 days, or a shorter limit for your policy. Restrict SQL access to the service and keep audit records append-only.
+2. Implement authorize inside the supplied transaction. Lock the current consent and membership rows until commit, compare the exact scope and enforce separate rights per action. Reject missing or changed permissions. Use a dedicated revocation signal per recording and a synchronous captureAllowed check backed by current trusted session state. Treat uncertainty as denial. Broadcast revocations to every worker immediately. Abort the signal and call withdraw on the exact scope, including after call completion. Retry failed withdrawal through a durable host job until verified. Enforce denial independently of database cleanup. Resolve orphaned capture attempts through withdrawal.
+3. Supply a host authenticated encryption codec with independent, access-controlled keys. Bind the supplied context as associated data. Use a fresh nonce, verify every open and support rotation. Keep stored ciphertext below 100 MiB per channel. Descriptors include format, frame count and digest. Protect database metadata and backups separately.
+4. Feed the permit to one matching session. Configure the exact user input format and choose only channels you expect to capture. A format change, missing channel, consent failure or overflow discards the capture. The call continues. The per-channel limit defaults to 50 MiB. Budget memory for encoding and transaction copies.
+
+```ts
+const recordings = managedVoiceRecordings(host)
+const permit = await recordings.begin(["user", "assistant"], consent.signal)
+const session = createVoiceSession({
+  ...options,
+  recording: { permit, userInputFormat, maxBytesPerChannel: 8 * 1024 * 1024 }
+})
+```
+
+For shared browser and Twilio routes, supply an async recording(sessionId) factory that verifies the caller and returns a fresh permit configuration per call. If approval fails, audit at the host and return undefined so the call can continue without recording. Never share a permit across calls.
+
+5. Schedule expire on a protected worker at least once a minute and drain batches of 100 until empty. Monitor failures and audit capture-failed, purged and unfinished sessions. Reads and exports enforce expiry even between sweeps. SQL purge removes live data. Apply independent recovery-key and backup retention controls and replay revocations before restoring service.
+6. For offline migration, inventory files and object versions independently. Verify ownership, both metadata and actual decoded PCM, absolute capture time, current consent and original expiry. Use adopt with a reviewed exact batch of decoded channels. Reject extended retention. Preserve the independent review, bound to the hash of the scope, ordered descriptors and capture time. Use quarantine to fence uncertain known sessions without storing audio. Isolate unmatched files and all historical URLs. Reconcile the entire inventory before opening traffic.
+7. Inspect returns descriptors only. For exportRedacted provide the exact channel and digest, ordered contiguous coverage of all frames from zero through the end, and additional mask intervals. Start frames are inclusive and ends exclusive. Mark silence explicitly. Use independently verified final speech text. verifyCoverage must validate an independent record of the entire plan against that exact audio. Review must authenticate the operator and match an independently approved binding including the final masked bytes. Never approve by echoing the requested hash. Keep reasons and evidence in a protected operator log linked to the audit digest. Review split words and any sensitive speech outside built-in patterns. Missing coverage or approval blocks export. Silence and automatic masks always apply. Only deliver the returned redacted PCM after a final permission check at the delivery boundary.

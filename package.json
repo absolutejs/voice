@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -164,7 +164,7 @@
   "dependencies": {
     "@absolutejs/billing": "0.27.0",
     "@absolutejs/manifest": "^0.10.0",
-    "@absolutejs/media": "^0.0.1-beta.26",
+    "@absolutejs/media": "0.0.1-beta.30",
     "@absolutejs/reliability": "0.2.3",
     "typebox": "^1.4.8"
   },

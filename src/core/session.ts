@@ -1,3 +1,4 @@
+import { takeRecordingPermit } from "./managedRecordings";
 import { guardVoiceAdapter } from "../spend";
 import { Buffer } from "node:buffer";
 import {
@@ -1141,9 +1142,16 @@ export const createVoiceSession = <
     });
   };
 
-  const recordingConfig = options.recording;
+  const recordingConfig = options.recording
+    ? { ...options.recording }
+    : undefined;
+  const capture =
+    recordingConfig && recordingConfig.synthetic !== true
+      ? takeRecordingPermit(recordingConfig.permit, options.id)
+      : undefined;
+
   const recordingChannels = new Set<"assistant" | "user">(
-    recordingConfig?.channels ?? ["assistant", "user"],
+    capture?.channels ?? recordingConfig?.channels ?? ["assistant", "user"],
   );
   const recordingMaxBytes =
     recordingConfig?.maxBytesPerChannel ?? 50 * 1024 * 1024;
@@ -1160,6 +1168,45 @@ export const createVoiceSession = <
   const recordingStartedAt = Date.now();
   let assistantRecordingEndsAtMs = 0;
   let recordingPersisted = false;
+  let monitor: ReturnType<typeof setInterval> | undefined;
+  const clearCapture = () => {
+    clearInterval(monitor);
+    capture?.signal.removeEventListener("abort", discard);
+    for (const channel of recordingChannels) {
+      for (const bytes of recordingBuffers[channel]) bytes.fill(0);
+      recordingBuffers[channel] = [];
+      recordingByteTotals[channel] = 0;
+    }
+  };
+  function discard() {
+    if (recordingPersisted) return;
+    recordingPersisted = true;
+    clearCapture();
+    if (capture)
+      void capture
+        .fail()
+        .catch(() =>
+          logger.warn("Recording audit pending", { sessionId: options.id }),
+        );
+  }
+  if (capture) {
+    capture.signal.addEventListener("abort", discard, { once: true });
+    const valid = () => capture.channels.every(capture.check);
+    if (
+      !valid() ||
+      !Number.isSafeInteger(recordingMaxBytes) ||
+      recordingMaxBytes < 2 ||
+      recordingMaxBytes > 50 * 1024 * 1024 ||
+      (recordingChannels.has("user") && !recordingConfig?.userInputFormat)
+    )
+      discard();
+    else {
+      monitor = setInterval(() => {
+        if (!valid()) discard();
+      }, 1000);
+      monitor.unref?.();
+    }
+  }
   const captureRecordingChunk = (
     channel: "assistant" | "user",
     bytes: Uint8Array,
@@ -1171,16 +1218,28 @@ export const createVoiceSession = <
     if (!recordingChannels.has(channel)) {
       return;
     }
-    if (format.container !== "raw" || format.encoding !== "pcm_s16le") {
+    const prior = recordingFormats[channel];
+    if (
+      (capture && !capture.check(channel)) ||
+      format.container !== "raw" ||
+      format.encoding !== "pcm_s16le" ||
+      ![1, 2].includes(format.channels) ||
+      !Number.isSafeInteger(format.sampleRateHz) ||
+      format.sampleRateHz < 1 ||
+      format.sampleRateHz > 384000 ||
+      !bytes.length ||
+      bytes.length % (2 * format.channels) ||
+      (prior &&
+        (prior.sampleRateHz !== format.sampleRateHz ||
+          prior.channels !== format.channels)) ||
+      recordingBuffers[channel].length >= 100000
+    ) {
+      discard();
       return;
     }
     const currentTotal = recordingByteTotals[channel];
-    if (currentTotal >= recordingMaxBytes) {
-      return;
-    }
-    const bytesPerSample = 2;
-    const bytesPerSecond =
-      format.sampleRateHz * format.channels * bytesPerSample;
+    const bytesPerSample = 2 * format.channels;
+    const bytesPerSecond = format.sampleRateHz * bytesPerSample;
     let chunkStartMs = (currentTotal / bytesPerSecond) * 1_000;
     if (channel === "assistant" || currentTotal === 0) {
       const wallClockOffsetMs = Math.max(0, Date.now() - recordingStartedAt);
@@ -1204,18 +1263,14 @@ export const createVoiceSession = <
           chunkStartMs + (bytes.byteLength / bytesPerSecond) * 1_000;
       }
     }
-    const updatedTotal = recordingByteTotals[channel];
-    if (updatedTotal >= recordingMaxBytes) {
-      recordingFormats[channel] = format;
+    if (recordingByteTotals[channel] + bytes.length > recordingMaxBytes) {
+      discard();
       return;
     }
-    const remaining = recordingMaxBytes - updatedTotal;
-    const slice =
-      bytes.byteLength <= remaining ? bytes : bytes.subarray(0, remaining);
-    recordingBuffers[channel].push(new Uint8Array(slice));
-    recordingByteTotals[channel] += slice.byteLength;
-    recordingFormats[channel] = format;
-    return { byteLength: slice.byteLength, startMs: chunkStartMs };
+    recordingBuffers[channel].push(new Uint8Array(bytes));
+    recordingByteTotals[channel] += bytes.length;
+    recordingFormats[channel] = { ...format };
+    return { byteLength: bytes.length, startMs: chunkStartMs };
   };
 
   const pruneTurnAudio = () => {
@@ -1520,65 +1575,56 @@ export const createVoiceSession = <
       return;
     }
     recordingPersisted = true;
-    const channels: Array<"assistant" | "user"> = ["assistant", "user"];
-    for (const channel of channels) {
-      if (!recordingChannels.has(channel)) {
-        continue;
-      }
-      const chunks = recordingBuffers[channel];
+    const tracks = Array.from(recordingChannels).flatMap((channel) => {
       const format = recordingFormats[channel];
-      if (chunks.length === 0 || !format) {
-        continue;
-      }
-      const totalBytes = recordingByteTotals[channel];
-      const merged = new Uint8Array(totalBytes);
+      if (!format || !recordingByteTotals[channel]) return [];
+      const pcm = new Uint8Array(recordingByteTotals[channel]);
       let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
+      for (const chunk of recordingBuffers[channel]) {
+        pcm.set(chunk, offset);
+        offset += chunk.length;
       }
-      try {
-        const stored = await recordingConfig.store.put({
-          audioBytes: merged,
-          capturedAt: Date.now(),
-          channel,
-          durationMs: computePcmDurationMs(totalBytes, format),
-          format,
-          sessionId: options.id,
-        });
-        await appendTrace({
-          payload: {
+      return [{ pcm, channel, format }];
+    });
+    clearCapture();
+    let ok = false;
+    try {
+      if (capture) await capture.finish(tracks);
+      else if (recordingConfig.synthetic === true)
+        for (const { pcm, channel, format } of tracks)
+          await recordingConfig.store.put({
+            audioBytes: pcm,
+            capturedAt: recordingStartedAt,
             channel,
-            durationMs: stored.durationMs,
-            recordingUrl: stored.recordingUrl,
+            format,
+            durationMs: computePcmDurationMs(pcm.length, format),
             sessionId: options.id,
-            sizeBytes: merged.byteLength,
-          },
-          type: "recording.ready",
-        });
-      } catch (error) {
-        // Surface the failure as a TRACE, not just a warn — otherwise a dropped
-        // recording (e.g. a channel that silently fails to upload) leaves no
-        // queryable record of WHY, making the call impossible to triage.
-        logger.warn("voice recording persist failed", {
-          channel,
-          error: toError(error).message,
-          sessionId: options.id,
-        });
-        await appendTrace({
-          payload: {
-            channel,
-            error: toError(error).message,
-            sessionId: options.id,
-            sizeBytes: merged.byteLength,
-          },
-          type: "recording.failed",
-        });
-      } finally {
-        recordingBuffers[channel] = [];
-        recordingByteTotals[channel] = 0;
-      }
+          });
+      ok = true;
+    } catch {
+      if (capture)
+        await capture
+          .fail()
+          .catch(() =>
+            logger.warn("Recording audit pending", { sessionId: options.id }),
+          );
+    } finally {
+      if (capture) for (const t of tracks) t.pcm.fill(0);
     }
+    for (const { channel, format, pcm } of tracks)
+      try {
+        await appendTrace({
+          payload: {
+            channel,
+            durationMs: computePcmDurationMs(pcm.length, format),
+            sessionId: options.id,
+            sizeBytes: pcm.length,
+          },
+          type: ok ? "recording.ready" : "recording.failed",
+        });
+      } catch {
+        logger.warn("Recording trace unavailable", { sessionId: options.id });
+      }
   };
 
   const finalizeCostReport = async (session: TSession) => {
