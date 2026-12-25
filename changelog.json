@@ -6,6 +6,36 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require a whole-call spending contract before answer, authenticated carrier admission and independently verified settlement.",
+					"symbols": [
+						"InboundVoiceHost",
+						"InboundLedger",
+						"ManagedInbound",
+						"managedVoiceInbound",
+						"postgresInboundLedger",
+						"createVoicePhoneAgent",
+						"createVoiceTelephonyWebhookHandler",
+						"createVoiceTelephonyWebhookRoutes",
+						"createTwilioVoiceRoutes",
+						"createTelnyxVoiceRoutes",
+						"createPlivoVoiceRoutes",
+						"createTwilioMediaStreamBridge",
+						"createTelnyxMediaStreamBridge",
+						"createPlivoMediaStreamBridge"
+					],
+					"migration": {
+						"instruction": "Drain all old calls, review cutoverInventory and activate that exact digest. Supply operations to managedVoiceInbound. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.7.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require verified callback claims, single-use media grants and supervised carrier reconciliation.",
 					"symbols": [
 						"TwilioMediaStreamBridgeOptions",

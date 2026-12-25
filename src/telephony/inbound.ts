@@ -1,3 +1,10 @@
+import { valid, isLiveCampaignAuthority } from "../core/managedCampaigns";
+import {
+  carrierControl,
+  type CarrierOperations,
+  type CallContract,
+  type CallProof,
+} from "./carrierOps";
 import { resolveSocketHeaders } from "../core/plugin";
 import {
   createHash,
@@ -57,13 +64,18 @@ export type StreamGrant = Scope & {
 type StreamRow = {
   binding: StreamGrant;
   digest: string;
-  stage: "live" | "stopping" | "closed";
+  terms?: CallContract;
+  eventDigest?: string;
+  attempts?: number;
+  retries?: (Review & { attempt: string; at: number })[];
+  stage: "waiting" | "live" | "stopping" | "closed";
   actualMicros?: number;
   heartbeat: number;
   stopRequested?: boolean;
   evidence?: string;
 };
 type State = {
+  activation?: { expected: string; proof: Review };
   migration: { digest: string; review: Review; fences: string[] };
   events: EventRow[];
   streams: StreamRow[];
@@ -166,7 +178,7 @@ type Phase =
   | "media"
   | "stop"
   | "reconcile";
-export type InboundVoiceHost<T> = {
+type BaseHost<T> = {
   tenant: string;
   account: string;
   provider: Carrier;
@@ -190,6 +202,7 @@ export type InboundVoiceHost<T> = {
     event: InboundEvent,
     digest: string,
     signal: AbortSignal,
+    ticket?: StreamGrant,
   ): Promise<Result>;
   verifyResult(
     tx: T,
@@ -239,6 +252,15 @@ export type InboundVoiceHost<T> = {
     "inspect" | "stopCall" | "reconcile"
   >;
 };
+export type InboundVoiceHost<T> =
+  | (BaseHost<T> & { synthetic: true; operations?: never })
+  | (Omit<
+      BaseHost<T>,
+      "verifySpend" | "verifyUpgrade" | "settlement" | "terminate"
+    > & { operations: CarrierOperations<T> } & (
+        | { synthetic?: false; transport?: never }
+        | { synthetic: true; transport: typeof fetch }
+      ));
 function same(
   scope: Scope,
   tenant: string,
@@ -393,7 +415,22 @@ async function authenticate(
 const services = new WeakSet<object>();
 export type ManagedInbound = ReturnType<typeof managedVoiceInbound>;
 export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
-  const host = { ...input };
+  const host = { ...input } as BaseHost<T>;
+  if (host.campaigns && input.synthetic !== true)
+    check(isLiveCampaignAuthority(host.campaigns));
+  const ops = input.operations && Object.freeze({ ...input.operations });
+  check(ops || input.synthetic === true);
+  if (input.synthetic !== true) check(!("transport" in input));
+  if ("transport" in input && input.transport)
+    check(input.transport !== globalThis.fetch);
+  const control = ops
+    ? carrierControl(
+        ops,
+        input.synthetic === true && "transport" in input
+          ? input.transport
+          : undefined,
+      )
+    : undefined;
   const {
     tenant,
     account,
@@ -435,7 +472,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
   async function txn<R>(fn: (tx: T, s: State, save: () => void) => Promise<R>) {
     try {
       return await host.ledger.transaction(tenant, async (tx, s, save) => {
-        check(s);
+        check(s && (!ops || s.activation));
         return structuredClone(await fn(tx, s, () => save(s)));
       });
     } catch {
@@ -495,11 +532,252 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
       return result;
     });
   }
+  function proof(r: StreamRow): CallProof {
+    check(r.terms && r.eventDigest);
+    return structuredClone({
+      grant: r.binding,
+      terms: r.terms,
+      eventDigest: r.eventDigest,
+    });
+  }
+  function budgetRequest(r: StreamRow) {
+    const { terms, grant } = proof(r);
+    return {
+      scope: terms.budget,
+      period: terms.period,
+      id: grant.reservation,
+      maximumMicros: terms.maximumMicros,
+      requestDigest: grant.reservation,
+    };
+  }
+  async function validSpend(tx: T, r: StreamRow, initial = false) {
+    if (!ops) return host.verifySpend(tx, structuredClone(r.binding));
+    const p = proof(r);
+    return (
+      (initial ||
+        r.binding.direction === "outbound" ||
+        (await ops.budget(tx).held(budgetRequest(r))) === true) &&
+      (await ops.current(tx, structuredClone(p))) === true &&
+      p.terms.expires > Date.now() &&
+      r.binding.deadline > Date.now() &&
+      host.live(Object.freeze(structuredClone(r.binding))) === true
+    );
+  }
+  async function prepare(tx: T, s: State, row: EventRow, expires: number) {
+    if (!ops || row.event.kind !== "answer") return;
+    const e = row.event;
+    check(
+      valid(provider, e.call) && !s.migration.fences.includes(digest(e.call)),
+    );
+    check(
+      !s.streams.some(
+        (x) =>
+          x.binding.provider === provider &&
+          x.binding.account === account &&
+          (x.binding.call === e.call || x.binding.session === e.session),
+      ),
+    );
+    const c = structuredClone(
+      await ops.contract(tx, structuredClone(e), row.digest),
+    );
+    const now = Date.now();
+    check(
+      c.carrierEnforced === true &&
+        c.wholeCallUSD === true &&
+        [c.budget, c.period, c.version, c.leg].every(id) &&
+        /^\+[1-9]\d{6,14}$/.test(c.from) &&
+        [
+          c.started,
+          c.maximumSeconds,
+          c.maximumMicros,
+          c.verifiedAt,
+          c.expires,
+        ].every(Number.isSafeInteger) &&
+        c.maximumMicros > 0 &&
+        c.maximumSeconds > 0 &&
+        c.maximumSeconds <= 3600 &&
+        c.started <= now &&
+        c.verifiedAt >= c.started &&
+        c.verifiedAt <= now &&
+        now - c.verifiedAt <= 30000,
+    );
+    const deadline = c.started + c.maximumSeconds * 1000;
+    check(deadline > now && c.expires >= deadline);
+    const reservation = digest([
+      "voice-inbound",
+      tenant,
+      provider,
+      account,
+      e.call,
+      row.digest,
+      c,
+    ]);
+    const g: StreamGrant = {
+      tenant,
+      provider,
+      account,
+      session: e.session,
+      call: e.call,
+      destination: e.destination,
+      direction: c.direction,
+      verified: true,
+      stream: "",
+      issued: now,
+      deadline,
+      expires: Math.min(expires, now + 60000, deadline),
+      maximumMicros: c.maximumMicros,
+      reservation,
+      grant: crypto.randomUUID(),
+      ...(c.direction === "outbound"
+        ? {
+            campaignKey: c.campaignKey,
+            campaignProviderId: c.campaignProviderId,
+          }
+        : {}),
+    };
+    await campaign(g, c);
+    const r: StreamRow = {
+      binding: g,
+      digest: digest(g),
+      stage: "waiting",
+      heartbeat: now,
+      terms: c,
+      eventDigest: row.digest,
+    };
+    check(await validSpend(tx, r, true));
+    if (g.direction === "inbound")
+      check((await ops.budget(tx).reserve(budgetRequest(r))) === true);
+    s.streams.push(r);
+  }
+  async function ticket(tx: T, s: State, row: EventRow) {
+    if (!ops || row.event.kind !== "answer") return;
+    const r = s.streams.find((x) => x.eventDigest === row.digest);
+    check(
+      r &&
+        r.stage === "waiting" &&
+        (await validSpend(tx, r)) &&
+        Date.now() < r.binding.expires,
+    );
+    await campaign(r.binding);
+    check(Date.now() < r.binding.expires);
+    return structuredClone(r.binding);
+  }
+  async function authenticateStream(
+    info: Parameters<BaseHost<T>["verifyUpgrade"]>[0],
+  ) {
+    if (!control) return host.verifyUpgrade(info);
+    const a = info.start as {
+      customParameters?: { voiceGrant?: string };
+      custom_parameters?: { voiceGrant?: string };
+      extra_headers?: string;
+    };
+    const token =
+      provider === "twilio"
+        ? a.customParameters?.voiceGrant
+        : provider === "telnyx"
+          ? info.headers.get("x-telnyx-streaming-auth-token")
+          : a.extra_headers?.match(/^voiceGrant=([a-f0-9-]+)$/)?.[1];
+    check(
+      id(token) &&
+        (!a.custom_parameters?.voiceGrant ||
+          a.custom_parameters.voiceGrant === token),
+    );
+    const r = await txn(async (tx, s) => {
+      const row = s.streams.find((x) => x.binding.grant === token);
+      check(
+        row &&
+          row.stage === "waiting" &&
+          row.binding.call === info.call &&
+          row.binding.expires > Date.now(),
+      );
+      belongs(row.binding);
+      await permit(tx, "admit", row);
+      return row;
+    });
+    await control.lookup(proof(r));
+    return { ...r.binding, stream: info.stream };
+  }
+  async function retryTermination(
+    key: string,
+    expectedAttempts: number,
+    input: Review,
+  ) {
+    const p = structuredClone(input);
+    check(
+      control && Number.isSafeInteger(expectedAttempts) && expectedAttempts > 0,
+    );
+    const prior = await txn(async (tx, s) => {
+      const r = binding(s, key);
+      check(r.stage === "stopping" && r.attempts === expectedAttempts);
+      await permit(tx, "review", r);
+      return r;
+    });
+    await control.lookup(proof(prior));
+    const at = Date.now(),
+      attempt = crypto.randomUUID();
+    await txn(async (tx, s, save) => {
+      const r = binding(s, key);
+      check(
+        r.stage === "stopping" &&
+          r.attempts === expectedAttempts &&
+          !s.streams.some((x) =>
+            x.retries?.some((v) => v.evidence === p.evidence),
+          ),
+      );
+      await permit(tx, "stop", r);
+      await review(tx, { r, expectedAttempts, at, attempt }, p);
+      check(Date.now() - at < 5000);
+      r.attempts = expectedAttempts + 1;
+      (r.retries ??= []).push({ ...p, at, attempt });
+      save();
+    });
+    check(Date.now() - at < 5000);
+    await control.stop(proof(prior), attempt);
+  }
+  async function cutoverInventory() {
+    return host.ledger.transaction(tenant, async (tx, s) => {
+      check(s && !s.activation);
+      await permit(tx, "inspect", s.migration);
+      return {
+        digest: digest(s),
+        streams: s.streams.length,
+        events: s.events.length,
+        unresolved: s.events
+          .filter((x) => x.phase === "started" || x.phase === "pending")
+          .map((x) => x.ref),
+        open: s.streams
+          .filter((x) => x.stage !== "closed")
+          .map((x) => x.digest),
+      };
+    });
+  }
+  async function activate(expected: string, input: Review) {
+    const p = structuredClone(input);
+    await host.ledger.transaction(tenant, async (tx, s, save) => {
+      check(
+        s &&
+          !s.activation &&
+          expected === digest(s) &&
+          s.streams.every((x) => x.stage === "closed") &&
+          s.events.every(
+            (x) => x.phase === "excluded" || x.phase === "confirmed",
+          ),
+      );
+      await permit(tx, "adopt", { expected });
+      await review(tx, { expected, drained: true }, p);
+      s.activation = { expected, proof: p };
+      save(s);
+    });
+  }
+
   async function apply(ref: string, signal: AbortSignal) {
     const claim = await txn(async (tx, s, save) => {
       const row = find(s, ref);
       await permit(tx, "start", row);
-      if (row.phase === "confirmed") return row;
+      if (row.phase === "confirmed") {
+        await ticket(tx, s, row);
+        return row;
+      }
       check(row.phase === "pending" && !signal.aborted);
       const grant = await host.approve(
         tx,
@@ -512,6 +790,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
           grant.expires > Date.now() &&
           !s.events.some((e) => e.grant === grant.grant),
       );
+      await prepare(tx, s, row, grant.expires);
       row.grant = grant.grant;
       row.phase = "started";
       save();
@@ -526,13 +805,19 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
       const row = find(s, ref);
       check(row.phase === "started" && row.grant === claim.grant);
       await permit(tx, "apply", row);
+      const admission = await ticket(tx, s, row);
       check(
         "expires" in claim &&
           typeof claim.expires === "number" &&
           Date.now() < claim.expires &&
           !signal.aborted,
       );
-      response = host.apply(structuredClone(row.event), row.digest, signal);
+      response = host.apply(
+        structuredClone(row.event),
+        row.digest,
+        signal,
+        admission,
+      );
       void response.catch(() => {});
     });
     try {
@@ -621,13 +906,20 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         if (state === "pending") await submit(ref);
         return { ref };
       }
-      return { ref, ...(await apply(ref, req.signal)) };
+      const result = await apply(ref, req.signal);
+      if (ops && kind === "answer")
+        await txn(async (tx, s) => {
+          const r = find(s, ref);
+          await permit(tx, "receive", r);
+          await ticket(tx, s, r);
+        });
+      return { ref, ...result };
     } catch {
       throw Error("Inbound Voice rejected or held");
     }
   }
   const active = new Map<string, () => void>();
-  async function campaign(g: StreamGrant) {
+  async function campaign(g: StreamGrant, c?: CallContract) {
     if (g.direction === "inbound") {
       check(!g.campaignKey && !g.campaignProviderId);
       return;
@@ -645,6 +937,11 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         e.call.account === account &&
         e.call.route === provider &&
         e.call.to === g.destination &&
+        (!c ||
+          (e.call.from === c.from &&
+            e.call.terms === c.version &&
+            e.call.budget === c.budget &&
+            e.call.period === c.period)) &&
         e.receipt?.providerId === g.campaignProviderId &&
         e.started &&
         g.deadline <= e.started + e.call.maximumSeconds * 1000 &&
@@ -664,6 +961,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
       await permit(tx, "stop", r);
       r.stage = "stopping";
       r.stopRequested = true;
+      r.attempts = 1;
       save();
       return r.binding;
     });
@@ -680,6 +978,14 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
           )
         ).length,
       );
+    } else if (control) {
+      const r = await txn(async (tx, s) => {
+        const r = binding(s, key);
+        await permit(tx, "stop", r);
+        return r;
+      });
+      await control.lookup(proof(r));
+      await control.stop(proof(r), crypto.randomUUID());
     } else await host.terminate(grant, key);
   }
   async function reconcile(key: string) {
@@ -690,9 +996,12 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
     });
     if (row.stage === "closed") return row.evidence;
     const g = row.binding;
-    const result = structuredClone(
-      await host.settlement(structuredClone(g), key),
-    );
+    const final = await control?.final(proof(row));
+    const result = control
+      ? final
+        ? { ...final, digest: key }
+        : undefined
+      : structuredClone(await host.settlement(structuredClone(g), key));
     if (!result) return;
     check(
       result.final === true &&
@@ -701,7 +1010,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         id(result.evidence) &&
         Number.isSafeInteger(result.actualMicros) &&
         result.actualMicros >= 0 &&
-        result.actualMicros <= g.maximumMicros,
+        (ops || result.actualMicros <= g.maximumMicros),
     );
     if (g.campaignKey) {
       const entry = await host.campaigns?.reconcile(g.campaignKey, tenant);
@@ -719,6 +1028,10 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
           (r.evidence === result.evidence &&
             r.actualMicros === result.actualMicros),
       );
+      if (ops && r.stage !== "closed" && g.direction === "inbound")
+        await ops
+          .budget(tx)
+          .settle(budgetRequest(r), "fulfilled", result.actualMicros);
       r.stage = "closed";
       r.evidence = result.evidence;
       r.actualMicros = result.actualMicros;
@@ -726,19 +1039,29 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
       return r.evidence;
     });
     active.get(key)?.();
+    if (
+      ops &&
+      (result.actualMicros > g.maximumMicros ||
+        (final && row.terms && final.seconds > row.terms.maximumSeconds))
+    )
+      await ops.alert({ tenant, account, key, reason: "overrun" });
     return evidence;
   }
   async function current(key: string, g: StreamGrant, renew = false) {
     await campaign(g);
     await txn(async (tx, s, save) => {
       const r = binding(s, key);
-      check(r.stage === "live" && Date.now() - r.heartbeat < 5000);
+      check(
+        r.stage === "waiting"
+          ? Date.now() < g.expires
+          : r.stage === "live" && Date.now() - r.heartbeat < 5000,
+      );
       if (renew) {
         r.heartbeat = Date.now();
         save();
       }
       await permit(tx, "media", g);
-      check((await host.verifySpend(tx, structuredClone(g))) === true);
+      check((await validSpend(tx, r)) === true);
     });
     check(Date.now() < g.deadline && host.live(g) === true);
   }
@@ -855,9 +1178,14 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         );
         const grant = Object.freeze(
           structuredClone(
-            await host.verifyUpgrade({
+            await authenticateStream({
               headers: new Headers(headers),
-              start: structuredClone(a),
+              start: {
+                ...structuredClone(a),
+                ...(provider === "plivo"
+                  ? { extra_headers: m.extra_headers ?? a.extra_headers }
+                  : {}),
+              },
               stream,
               call,
             }),
@@ -885,6 +1213,17 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         await campaign(grant);
         const hash = digest(grant);
         await txn(async (tx, s, save) => {
+          const waiting = ops
+            ? s.streams.find((r) => r.binding.grant === grant.grant)
+            : undefined;
+          if (ops) {
+            check(
+              waiting &&
+                waiting.stage === "waiting" &&
+                digest({ ...grant, stream: "" }) === waiting.digest,
+            );
+            s.streams.splice(s.streams.indexOf(waiting), 1);
+          }
           check(
             ![grant.grant, stream, call].some((k) =>
               s.migration.fences.includes(digest(k)),
@@ -902,13 +1241,16 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
           );
           await permit(tx, "admit", grant);
           check(
-            (await host.verifySpend(tx, structuredClone(grant))) === true &&
+            (waiting
+              ? await validSpend(tx, waiting)
+              : await host.verifySpend(tx, structuredClone(grant))) === true &&
               host.live(grant) === true &&
               !abort.signal.aborted &&
               grant.issued <= Date.now() &&
               Date.now() < Math.min(grant.expires, grant.deadline),
           );
           s.streams.push({
+            ...waiting,
             binding: grant,
             digest: hash,
             heartbeat: Date.now(),
@@ -1025,6 +1367,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
       return { phase: r.phase, evidence: r.result?.evidence };
     });
   }
+  const internalAccess = Symbol();
   const api = {
     provider,
     paths: Object.freeze(paths),
@@ -1034,6 +1377,9 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
     stop,
     reconcile,
     submit,
+    activate,
+    cutoverInventory,
+    retryTermination,
     async adopt(ids: string[], proof: Review) {
       const list = structuredClone(ids),
         p = structuredClone(proof);
@@ -1045,6 +1391,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         await permit(tx, "adopt", inventory);
         await review(tx, { inventory, hash }, p);
         save({
+          activation: { expected: hash, proof: p },
           migration: { digest: hash, review: p, fences: list.map(digest) },
           events: [],
           streams: [],
@@ -1092,7 +1439,7 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
         ? { status: "confirmed" as const, evidence: r.evidence }
         : { status: "unknown" as const };
     },
-    async inventory() {
+    async inventory(internal?: symbol) {
       return txn(async (tx, s) => {
         await permit(tx, "inspect", { tenant, provider, account });
         const owns = (e: Scope) =>
@@ -1103,26 +1450,91 @@ export function managedVoiceInbound<T>(input: InboundVoiceHost<T>) {
             .map((r) => ({ ref: r.ref, phase: r.phase })),
           streams: s.streams
             .filter((r) => owns(r.binding) && r.stage !== "closed")
-            .map((r) => ({ key: r.digest, stage: r.stage, grant: r.binding })),
+            .map((r) => ({
+              key: r.digest,
+              stage: r.stage,
+              attempts: r.attempts ?? 0,
+              grant:
+                internal === internalAccess
+                  ? r.binding
+                  : { ...r.binding, grant: "redacted" },
+            })),
         };
       });
     },
-    async supervise() {
-      const { streams } = await api.inventory();
-      const unresolved: string[] = [];
-      for (const { key, stage, grant } of streams) {
+    async runSupervisor(signal: AbortSignal) {
+      check(ops);
+      while (!signal.aborted) {
         try {
-          if (stage === "live")
-            try {
-              await bounded(current(key, grant));
-            } catch {
-              await stop(key);
-            }
-          if (!(await reconcile(key))) unresolved.push(key);
+          await api.supervise();
         } catch {
-          unresolved.push(key);
+          await bounded(
+            ops.alert({
+              tenant,
+              account,
+              key: provider,
+              reason: "unavailable",
+            }),
+          );
         }
+        if (!signal.aborted)
+          await new Promise<void>((resolve) => setTimeout(resolve, 1000));
       }
+    },
+    async supervisionWorker(
+      payload: { tenant: string; account: string; provider: Carrier },
+      context: {
+        signal: AbortSignal;
+        operation?: { tenant: string; kind: string };
+      },
+    ) {
+      check(
+        ops &&
+          payload.tenant === tenant &&
+          payload.account === account &&
+          payload.provider === provider &&
+          context.operation?.tenant === tenant &&
+          context.operation.kind === "voiceSupervision" &&
+          !context.signal.aborted,
+      );
+      await api.supervise();
+    },
+    async supervise(): Promise<string[]> {
+      const { streams } = await api.inventory(internalAccess);
+      const unresolved: string[] = [];
+      const work = streams.values();
+      await Promise.all(
+        Array.from({ length: Math.min(8, streams.length) }, async () => {
+          for (const { key, stage, grant } of work) {
+            try {
+              if (stage === "live" || stage === "waiting")
+                try {
+                  await bounded(current(key, grant));
+                } catch {
+                  await bounded(stop(key), 10000);
+                }
+              if (!(await bounded(reconcile(key), 10000))) {
+                unresolved.push(key);
+                if (
+                  ops &&
+                  (stage === "stopping" || grant.deadline <= Date.now())
+                )
+                  await bounded(
+                    ops.alert({ tenant, account, key, reason: "pending" }),
+                  );
+              }
+            } catch {
+              unresolved.push(key);
+              if (ops)
+                await bounded(
+                  Promise.resolve().then(() =>
+                    ops.alert({ tenant, account, key, reason: "unavailable" }),
+                  ),
+                ).catch(() => {});
+            }
+          }
+        }),
+      );
       return unresolved;
     },
   };

@@ -526,6 +526,11 @@ const profiles = new WeakMap<
   CampaignGateway,
   (call: CampaignCall) => boolean
 >();
+const liveGateways = new WeakSet<CampaignGateway>();
+const verifiedCampaigns = new WeakSet<object>();
+export function isLiveCampaignAuthority(value: object) {
+  return verifiedCampaigns.has(value);
+}
 const builtins = new WeakSet<CampaignGateway>();
 const fixtures = new WeakSet<CampaignGateway>();
 export type VoiceOperations = {
@@ -1243,6 +1248,10 @@ export function managedVoiceCampaigns<T>(host: CampaignHost<T>) {
       });
     },
   };
+  if (liveGateways.has(gateway)) {
+    verifiedCampaigns.add(api);
+    Object.freeze(api);
+  }
   return api;
 }
 
@@ -1294,14 +1303,14 @@ function requireValue(ok: unknown): asserts ok {
 }
 const uuid = (s: string) =>
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s);
-const valid = (p: Carrier, x: unknown): x is string =>
+export const valid = (p: Carrier, x: unknown): x is string =>
   typeof x === "string" &&
   (p === "twilio"
     ? /^CA[a-fA-F0-9]{32}$/.test(x)
     : p === "telnyx"
       ? /^v[0-9]:[A-Za-z0-9_+=/-]{8,200}$/.test(x)
       : uuid(x));
-async function json(response: Response) {
+export async function json(response: Response) {
   const reader = response.body?.getReader();
   requireValue(reader);
   const bytes = new Uint8Array(65536);
@@ -1355,6 +1364,7 @@ export function voiceCarrierGateway(
       c.instructions === instructions,
   );
   hookReaders.set(gateway, webhookReader(input));
+  if (!input.synthetic) liveGateways.add(gateway);
   builtins.add(gateway);
   return Object.freeze(gateway);
 }
@@ -1762,7 +1772,7 @@ function webhookReader(o: VerifiedOptions) {
     };
   };
 }
-function micros(raw: unknown, negative = false) {
+export function micros(raw: unknown, negative = false) {
   check(
     typeof raw === "string" &&
       /^\d+(\.\d{1,6})?$/.test(negative ? raw.replace(/^-/, "") : raw),

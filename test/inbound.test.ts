@@ -97,6 +97,7 @@ async function fixture(
       : "secret";
   const config: InboundVoiceHost<import("bun").TransactionSQL> = {
     ...scope,
+    synthetic: true,
     secret,
     answerURL: "https://test/answer",
     webhookURL: "https://test/hook",
@@ -172,8 +173,8 @@ async function fixture(
     },
   };
   const api = managedVoiceInbound(config);
-  function request(value = "ok") {
-    const url = config.webhookURL;
+  function request(value = "ok", answer = false) {
+    const url = answer ? config.answerURL : config.webhookURL;
     const params = {
       AccountSid: scope.account,
       [provider === "twilio" ? "CallSid" : "CallUUID"]: scope.call,
@@ -189,7 +190,7 @@ async function fixture(
         data: {
           event_type: "call.initiated",
           id: state.id,
-          payload: { call_control_id: "call", value },
+          payload: { call_control_id: scope.call, value },
         },
       });
       const ts = String(Math.floor(Date.now() / 1000));
@@ -233,7 +234,7 @@ async function fixture(
       }),
     );
   }
-  return { api, request, state, db, socket, scope };
+  return { api, config, request, state, db, socket, scope };
 }
 for (const provider of ["twilio", "telnyx", "plivo"] as const)
   pg(
@@ -465,3 +466,329 @@ for (const p of ["plivo", "telnyx"] as const)
       await db.close();
     }
   });
+import { providerBudgetPostgresSchemaSql } from "@absolutejs/billing/provider-budget";
+import {
+  inboundPostgresBudget,
+  type CarrierOperations,
+} from "../src/telephony/carrierOps";
+test("raw host callbacks cannot enable a live account", () => {
+  expect(() =>
+    managedVoiceInbound({
+      provider: "twilio",
+      verifyUpgrade: async () => ({}),
+    } as never),
+  ).toThrow();
+});
+async function managed(p: "twilio" | "telnyx" | "plivo") {
+  const { db, scope, state, config, request } = await fixture(p);
+  scope.call =
+    p === "twilio"
+      ? "CA" + "1".repeat(32)
+      : p === "plivo"
+        ? crypto.randomUUID()
+        : "v2:123456789";
+  const { tenant, account, call, destination } = scope,
+    from = "+15551117777",
+    leg = "leg";
+  await db.unsafe(providerBudgetPostgresSchemaSql());
+  await db`INSERT INTO billing_provider.policies VALUES (${tenant},'today',1,100)`;
+  const v = {
+    grant: "",
+    final: false,
+    approved: true,
+    fee: 10,
+    valid: true,
+    stops: 0,
+    lost: false,
+    opened: 0,
+    alerts: 0,
+    wrong: false,
+  };
+  const budget = async () =>
+    db`SELECT status,actual,maximum FROM billing_provider.requests WHERE scope=${tenant}`;
+  const operations: CarrierOperations<import("bun").TransactionSQL> = {
+    credential: "example",
+    budget: (tx) => inboundPostgresBudget(tx),
+    async current() {
+      return v.valid;
+    },
+    async contract() {
+      return {
+        wholeCallUSD: true,
+        carrierEnforced: true,
+        direction: "inbound",
+        version: "one",
+        leg,
+        from,
+        started: Date.now() - 1000,
+        verifiedAt: Date.now(),
+        expires: Date.now() + (v.approved ? 90000 : -1),
+        maximumMicros: 100,
+        maximumSeconds: 60,
+        budget: tenant,
+        period: "today",
+      };
+    },
+    async alert() {
+      v.alerts++;
+    },
+    async statement({ grant }) {
+      if (v.final)
+        return {
+          tenant,
+          account,
+          provider: p,
+          call,
+          from,
+          destination,
+          leg,
+          version: "one",
+          reservation: grant.reservation,
+          actualMicros: v.fee,
+          carrierMicros: 5,
+          seconds: 5,
+          currency: "USD",
+          verifiedAt: Date.now(),
+          evidence: "invoice",
+          allCharges: true,
+          final: true,
+        };
+    },
+  };
+  const make = () =>
+    managedVoiceInbound({
+      ...config,
+      operations,
+      synthetic: true,
+      transport: (async (url: string, init: RequestInit) => {
+        if (init.method !== "GET") {
+          v.stops++;
+          if (v.lost) throw Error("lost");
+          return new Response(null, { status: 204 });
+        }
+        const key = v.wrong ? "other" : call;
+        return Response.json(
+          p === "twilio"
+            ? {
+                account_sid: account,
+                sid: key,
+                direction: "inbound",
+                from,
+                to: destination,
+                status: v.final ? "completed" : "in-progress",
+                price_unit: "USD",
+                duration: "5",
+                price: "-0.000005",
+              }
+            : p === "plivo"
+              ? {
+                  call_uuid: key,
+                  ...(v.final
+                    ? {
+                        call_direction: "inbound",
+                        from_number: from.slice(1),
+                        to_number: destination.slice(1),
+                        call_duration: 5,
+                        hangup_cause_name: "normal",
+                        total_amount: "0.000005",
+                      }
+                    : {
+                        direction: "inbound",
+                        from: from.slice(1),
+                        to: destination.slice(1),
+                        call_status: "in-progress",
+                      }),
+                }
+              : {
+                  data: {
+                    call_leg_id: leg,
+                    call_control_id: key,
+                    is_alive: !v.final,
+                    call_duration: 5,
+                  },
+                },
+        );
+      }) as unknown as typeof fetch,
+      async apply(e, d, s, ticket) {
+        expect((await budget())[0].status).toBe("reserved");
+        v.opened++;
+        v.grant = ticket!.grant;
+        return { xml: "<Response/>", evidence: "accepted" };
+      },
+    });
+  const api = make();
+  await api.adopt(["old"], review);
+  const answer = () => api.receive(request("ok", true), "answer");
+  const start = async (token = v.grant) => {
+    const s = api.stream(
+      { close() {}, send() {} },
+      new Headers({
+        "x-telnyx-streaming-auth-token": token,
+        "x-twilio-signature": createHmac("sha1", "secret")
+          .update("wss://test/live")
+          .digest("base64"),
+      }),
+    );
+    const format = { encoding: "audio/x-mulaw", sampleRate: 8000 };
+    await s.handleMessage({
+      event: "start",
+      ...(p === "twilio"
+        ? {
+            sequenceNumber: 1,
+            streamSid: "stream",
+            start: {
+              accountSid: account,
+              callSid: call,
+              streamSid: "stream",
+              mediaFormat: format,
+              customParameters: { voiceGrant: token },
+            },
+          }
+        : p === "plivo"
+          ? {
+              sequenceNumber: 1,
+              extra_headers: "voiceGrant=" + token,
+              start: { callId: call, streamId: "stream", mediaFormat: format },
+            }
+          : {
+              sequence_number: 1,
+              stream_id: "stream",
+              start: {
+                call_control_id: call,
+                media_format: { encoding: "PCMU", sample_rate: 8000 },
+                custom_parameters: { voiceGrant: token },
+              },
+            }),
+    });
+    return s;
+  };
+  return { api, config, scope, db, v, answer, start, budget, make, state };
+}
+for (const p of ["twilio", "telnyx", "plivo"] as const)
+  pg(
+    p +
+      " reserves before answer, binds a single admission and settles from two sources",
+    async () => {
+      const { db, v, answer, start, budget, make, state } = await managed(p);
+      try {
+        v.approved = false;
+        await expect(answer()).rejects.toThrow();
+        expect((await budget()).length).toBe(0);
+        v.approved = true;
+        await answer();
+        await answer();
+        expect(v.opened).toBe(1);
+        await start("wrong");
+        v.wrong = true;
+        await start();
+        expect(state.frames).toBe(0);
+        v.wrong = false;
+        await start();
+        await start();
+        expect(state.frames).toBe(1);
+        await expect(answer()).rejects.toThrow();
+        const restart = make(),
+          key = (await restart.inventory()).streams[0]!.key;
+        v.valid = false;
+        await restart.supervise();
+        expect(v.stops).toBe(1);
+        expect((await budget())[0].status).toBe("reserved");
+        v.final = true;
+        v.wrong = true;
+        await expect(restart.reconcile(key)).rejects.toThrow();
+        v.wrong = false;
+        await Promise.all([restart.reconcile(key), restart.reconcile(key)]);
+        expect(Number((await budget())[0].actual)).toBe(10);
+      } finally {
+        await db.close();
+      }
+    },
+  );
+pg(
+  "lost hangup stays fenced across workers until exact reviewed retry",
+  async () => {
+    const { db, v, answer, api, make, budget } = await managed("twilio");
+    try {
+      await answer();
+      const key = (await api.inventory()).streams[0]!.key;
+      v.lost = true;
+      await expect(api.stop(key)).rejects.toThrow();
+      await make().supervise();
+      expect(v.stops).toBe(1);
+      v.lost = false;
+      v.wrong = true;
+      await expect(api.retryTermination(key, 1, review)).rejects.toThrow();
+      v.wrong = false;
+      await Promise.allSettled([
+        api.retryTermination(key, 1, review),
+        make().retryTermination(key, 1, review),
+      ]);
+      expect(v.stops).toBe(2);
+      await expect(api.retryTermination(key, 2, review)).rejects.toThrow();
+      v.fee = 120;
+      v.final = true;
+      await api.reconcile(key);
+      expect(Number((await budget())[0].actual)).toBe(120);
+      expect(v.alerts).toBeGreaterThan(0);
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg(
+  "reviewed 0.6 activation preserves legacy fences and blocks open streams",
+  async () => {
+    const { api, config, db, answer, state, scope } = await managed("twilio");
+    try {
+      const change = async (open: boolean) =>
+        config.ledger.transaction(scope.tenant, async (tx, s, save) => {
+          delete s!.activation;
+          s!.streams = open
+            ? [
+                {
+                  binding: {} as never,
+                  digest: "prior",
+                  stage: "live",
+                  heartbeat: 0,
+                },
+              ]
+            : [];
+          save(s!);
+        });
+      await change(true);
+      const old = await api.cutoverInventory();
+      expect(old.open).toEqual(["prior"]);
+      await expect(api.activate(old.digest, review)).rejects.toThrow();
+      await change(false);
+      await expect(api.activate(old.digest, review)).rejects.toThrow();
+      await expect(answer()).rejects.toThrow();
+      await api.activate((await api.cutoverInventory()).digest, review);
+      state.id = "old";
+      await expect(answer()).rejects.toThrow();
+      state.id = "new";
+      await answer();
+      expect((await api.inventory()).streams[0]?.grant.grant).toBe("redacted");
+    } finally {
+      await db.close();
+    }
+  },
+);
+pg("reservation change fences a waiting stream before admission", async () => {
+  const { api, scope, db, answer, start, state } = await managed("plivo");
+  try {
+    await answer();
+    await db`UPDATE billing_provider.requests SET status='unknown' WHERE scope=${scope.tenant}`;
+    await start();
+    expect(state.frames).toBe(0);
+    await api.supervisionWorker(
+      { tenant: scope.tenant, provider: "plivo", account: scope.account },
+      {
+        signal: new AbortController().signal,
+        operation: { tenant: scope.tenant, kind: "voiceSupervision" },
+      },
+    );
+    expect((await api.inventory()).streams[0]?.stage).toBe("stopping");
+  } finally {
+    await db.close();
+  }
+});
