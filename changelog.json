@@ -6,6 +6,26 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require a protected campaign authority, supervised reconciliation and authenticated carrier evidence.",
+					"symbols": [
+						"managedVoiceCampaigns",
+						"voiceCarrierGateway",
+						"CampaignHost",
+						"CampaignLedger"
+					],
+					"migration": {
+						"instruction": "Stop 0.4 writers and review upgradeInventory before upgrade. Reissue policy and grants. Configure signed callbacks, statement verification and supervised sweeps. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.5.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require managed outbound campaigns with protected PostgreSQL claims, live consent, verified carrier settlement and durable Billing. Reserve legacy dialers for synthetic fixtures.",
 					"symbols": [
 						"createVoiceCampaign",
