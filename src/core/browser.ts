@@ -1,3 +1,16 @@
+import {
+  normalizeClaim,
+  challengeInput,
+  type CaptureGrant,
+} from "./captureProtocol";
+import { verifyCaptureProof, type CaptureAuthority } from "./captureProof";
+type TrackState = {
+  active?: CaptureGrant;
+  next?: CaptureGrant;
+  prior?: CaptureGrant;
+  mix?: { id: string; expiresAt: number };
+  used: string[];
+};
 import { delegateVoice } from "../spend";
 import { createHash, randomBytes } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
@@ -74,7 +87,7 @@ type HistoryPolicy = {
 type Row = {
   history?: HistoryPolicy;
   purged?: number;
-  version?: 2 | 3;
+  version?: 2 | 3 | 4;
   interruption?: {
     connectionId: string;
     turnId: string | null;
@@ -89,7 +102,12 @@ type Row = {
   blocked?: true;
   grants: Grant[];
   generation: number;
-  active?: { id: string; heartbeat: number; turnId?: string };
+  active?: {
+    tracks?: TrackState;
+    id: string;
+    heartbeat: number;
+    turnId?: string;
+  };
   held?: boolean;
   ended?: boolean;
   final?: { actualMicros: number; evidence: string };
@@ -123,7 +141,7 @@ const same = (a: BrowserVoiceScope, b: BrowserVoiceScope) =>
   hash(identity(a)) === hash(identity(b));
 const slot = (s: BrowserVoiceScope) => hash(["browser", s.tenant, s.session]);
 const initial = (): Row => ({
-  version: 3,
+  version: 4,
   grants: [],
   generation: 0,
   receipts: [],
@@ -196,6 +214,9 @@ export function postgresBrowserVoiceLedger(
   };
 }
 type Phase =
+  | "capture"
+  | "captureActivate"
+  | "captureFrame"
   | "issue"
   | "connect"
   | "heartbeat"
@@ -212,6 +233,7 @@ type Phase =
   | "purge"
   | "adopt";
 export type BrowserVoiceHost<T> = {
+  capture: CaptureAuthority<T>;
   history(
     tx: T,
     owner: BrowserVoiceScope,
@@ -287,7 +309,10 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
   const h = { ...input },
     url = new URL(h.origin);
   check(
-    typeof h.reconcileInterruption === "function" &&
+    ["policy", "consume", "overlap"].every(
+      (k) => typeof Reflect.get(h.capture, k) === "function",
+    ) &&
+      typeof h.reconcileInterruption === "function" &&
       url.protocol === "https:" &&
       url.origin === h.origin &&
       !h.path.includes("//") &&
@@ -310,7 +335,10 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
     string,
     Set<{
       mode: Mode;
-      send: (data: string | Uint8Array | ArrayBuffer) => Promise<void>;
+      send: (
+        data: string | Uint8Array | ArrayBuffer,
+        verify?: () => Promise<void>,
+      ) => Promise<void>;
       close: () => void;
     }>
   >();
@@ -371,7 +399,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         phase,
       )
     ) {
-      check(r.version === 3 && !r.purged);
+      check(r.version === 4 && !r.purged);
       await policy(t, r, who);
     }
     check(
@@ -417,7 +445,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
   }
   function usable(r: Row) {
     check(
-      r.version === 3 &&
+      r.version === 4 &&
         !r.blocked &&
         !r.held &&
         !r.ended &&
@@ -591,6 +619,258 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         });
     }, 1000);
     let deadline = setTimeout(() => void stop(false), 5000);
+    let published = false,
+      batch: CaptureGrant[] = [];
+    const cancelled = new Set<string>();
+    let half:
+      | { grant: CaptureGrant; audio: Uint8Array; time: number }
+      | undefined;
+    const current = (g: CaptureGrant) =>
+      !cancelled.has(g.id) && Date.now() < g.expiresAt && !signal.aborted;
+    async function checkAudio(list: CaptureGrant[]) {
+      const { who, connection } = sync();
+      check(list.length && list.every(current));
+      await tx(who, async (t, r) => {
+        const tracks = r.active?.tracks;
+        check(
+          !r.held &&
+            !r.ended &&
+            r.active?.id === connection &&
+            tracks &&
+            tracks.active?.id === list[0]!.id,
+        );
+        if (list.length === 2)
+          check(
+            tracks.prior?.id === list[1]!.id &&
+              tracks.mix &&
+              tracks.mix.expiresAt > Date.now(),
+          );
+        await allow(t, r, who, mode, "captureFrame", {
+          grants: list,
+          mix: list.length === 2 ? tracks.mix : undefined,
+        });
+      });
+      sync();
+      check(list.every(current));
+    }
+    async function capture(msg: any) {
+      const { who, connection, until } = sync();
+      check(
+        mode === "speaker" &&
+          msg.connectionId === connection &&
+          msg.sessionId === session &&
+          id(msg.requestId),
+      );
+      const reply = await tx(who, async (t, r, save) => {
+        check(!r.held && !r.ended && r.active?.id === connection);
+        const x: TrackState = (r.active.tracks ??= { used: [] });
+        const now = Date.now();
+        if (x.next && now >= x.next.activateBy) delete x.next;
+        if (x.prior && (!x.mix || now >= x.mix.expiresAt)) {
+          delete x.prior;
+          delete x.mix;
+          half = undefined;
+        }
+        if (x.active && !current(x.active) && msg.type !== "capture_stop")
+          throw Error("Retired");
+        const base = {
+          connectionId: connection,
+          sessionId: session,
+          requestId: msg.requestId,
+        };
+        if (msg.type === "capture_request") {
+          const claim = normalizeClaim(msg);
+          check(
+            !x.next &&
+              !x.prior &&
+              claim.previous === (x.active?.id ?? null) &&
+              x.used.length < 256 &&
+              !x.used.includes(msg.requestId),
+          );
+          if (x.active)
+            check(
+              x.active.registration !== claim.registration &&
+                x.active.deviceId !== claim.deviceId &&
+                x.active.kind === "microphone" &&
+                claim.kind === "microphone",
+            );
+          await allow(t, r, who, mode, "capture", claim);
+          const policy = await h.capture.policy(t, copy(who), copy(claim));
+          const challenge = challengeInput(claim);
+          const verified = await verifyCaptureProof(
+            policy,
+            challenge,
+            msg.proof,
+          );
+          const { expiresAt } = await h.capture.consume(t, copy(who), {
+            claim: copy(claim),
+            challenge,
+            platform: policy.platform,
+            ...verified,
+          });
+          check(
+            Number.isSafeInteger(expiresAt) &&
+              expiresAt > Date.now() &&
+              expiresAt <= now + 300000,
+          );
+          const g: CaptureGrant = {
+            ...claim,
+            id: token(),
+            sequence: 0,
+            expiresAt: Math.min(until, expiresAt),
+            activateBy: Math.min(until, expiresAt, Date.now() + 15000),
+          };
+          if (x.active) {
+            const mix = await h.capture.overlap(
+              t,
+              copy(who),
+              copy(x.active),
+              copy(g),
+            );
+            check(
+              id(mix.id) &&
+                !x.used.includes(mix.id) &&
+                mix.id !== msg.requestId &&
+                Number.isSafeInteger(mix.expiresAt) &&
+                mix.expiresAt > Date.now() &&
+                mix.expiresAt <=
+                  Math.min(x.active.expiresAt, g.expiresAt, Date.now() + 16000),
+            );
+            x.mix = { id: mix.id, expiresAt: mix.expiresAt };
+            x.used.push(mix.id);
+            g.activateBy = Math.min(g.activateBy, mix.expiresAt);
+          }
+          sync();
+          check(g.activateBy > Date.now());
+          x.used.push(msg.requestId);
+          x.next = g;
+          save();
+          return {
+            ...base,
+            type: "capture_grant",
+            grant: g.id,
+            expiresAt: g.expiresAt,
+            activateBy: g.activateBy,
+          };
+        }
+        check(id(msg.grant));
+        if (msg.type === "capture_stop") {
+          const key = (["active", "next", "prior"] as const).find(
+            (k) => x[k]?.id === msg.grant,
+          );
+          if (!key) return;
+          delete x[key];
+          if (key === "active") {
+            delete x.next;
+            delete x.prior;
+          }
+          if (!x.prior && !x.next) delete x.mix;
+          save();
+          return;
+        }
+        const g = x.next;
+        check(
+          msg.type === "capture_activate" &&
+            g &&
+            g.id === msg.grant &&
+            g.requestId === msg.requestId &&
+            current(g) &&
+            g.previous === (x.active?.id ?? null),
+        );
+        await allow(t, r, who, mode, "captureActivate", {
+          grant: g,
+          mix: x.mix,
+        });
+        check(Date.now() < g.activateBy && current(g));
+        if (x.active) {
+          check(current(x.active) && x.mix);
+          x.mix.expiresAt = Math.min(x.mix.expiresAt, Date.now() + 1000);
+          x.prior = x.active;
+        }
+        x.active = g;
+        delete x.next;
+        half = undefined;
+        save();
+        return {
+          ...base,
+          type: "capture_active",
+          grant: g.id,
+          mixUntil: x.mix?.expiresAt,
+        };
+      });
+      if (reply) {
+        sync();
+        await socket.send(JSON.stringify(reply));
+      }
+    }
+    async function ingest(bytes: Uint8Array) {
+      const { who, connection } = sync();
+      check(
+        bytes.length > 68 && bytes.length <= 64068 && bytes.length % 2 === 0,
+      );
+      const key = new TextDecoder("utf-8", { fatal: true }).decode(
+        bytes.subarray(0, 64),
+      );
+      const seq = new DataView(bytes.buffer, bytes.byteOffset).getUint32(64);
+      if (cancelled.has(key)) return;
+      const grants = await tx(who, async (t, r, save) => {
+        const x = r.active?.tracks;
+        check(r.active?.id === connection && x?.active && !r.held && !r.ended);
+        const g = x.active.id === key ? x.active : x.prior;
+        check(g && g.id === key && current(g) && seq === g.sequence + 1);
+        const mixing =
+          x.prior && x.mix && current(x.prior) && x.mix.expiresAt > Date.now();
+        if (!mixing && g !== x.active) return [];
+        const list = mixing ? [x.active, x.prior!] : [x.active];
+        check(list.every(current));
+        g.sequence = seq;
+        await allow(t, r, who, mode, "captureFrame", {
+          grants: list,
+          mix: mixing ? x.mix : undefined,
+        });
+        save();
+        return list;
+      });
+      if (!grants.length || !grants.every(current)) return;
+      let pcm = bytes.slice(68);
+      if (grants.length === 2) {
+        const other = half;
+        half = undefined;
+        if (
+          !other ||
+          other.grant.id === key ||
+          Date.now() - other.time > 250 ||
+          !grants.some((g) => g.id === other.grant.id)
+        ) {
+          half = {
+            grant: grants.find((g) => g.id === key)!,
+            audio: pcm,
+            time: Date.now(),
+          };
+          return;
+        }
+        const a = new DataView(pcm.buffer),
+          b = new DataView(other.audio.buffer);
+        pcm = pcm.slice(0, Math.min(a.byteLength, b.byteLength));
+        const out = new DataView(pcm.buffer);
+        for (let i = 0; i < pcm.length; i += 2)
+          out.setInt16(
+            i,
+            (a.getInt16(i, true) + b.getInt16(i, true)) / 2,
+            true,
+          );
+      } else half = undefined;
+      await checkAudio(grants);
+      batch = grants;
+      try {
+        for (const o of observers.get(slot(who)) ?? [])
+          if (o.mode === "audio") void o.send(pcm, () => checkAudio(grants));
+        await handle!.receiveAudio(pcm);
+      } finally {
+        batch = [];
+      }
+    }
+
     let currentTurn: string | null = null;
     const state = () => ({
       sessionId: session,
@@ -624,6 +904,17 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
             Date.now() - r.active.heartbeat < 65000,
         );
         await allow(t, r, who, mode, phase, operation);
+        if (
+          mode === "speaker" &&
+          phase === "heartbeat" &&
+          r.active.tracks?.active
+        ) {
+          const g = r.active.tracks.active;
+          if (!cancelled.has(g.id)) {
+            check(current(g));
+            await allow(t, r, who, mode, "captureFrame", { grants: [g] });
+          }
+        }
         if (b.cost.kind === "paid")
           check((await h.ledger.budget(t).held(request(b))) === true);
         if (mode === "speaker" && phase === "input") {
@@ -636,9 +927,14 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
     const observer = {
       mode,
       close: () => void stop(false),
-      async send(data: string | Uint8Array | ArrayBuffer) {
+      async send(
+        data: string | Uint8Array | ArrayBuffer,
+        verify?: () => Promise<void>,
+      ) {
         try {
           await guard("output");
+          sync();
+          await verify?.();
           sync();
           await socket.send(copy(data));
         } catch {
@@ -697,6 +993,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
           });
         })
         .catch(() => {});
+      half = undefined;
       controller.abort();
       clearTimeout(deadline);
       clearInterval(timer);
@@ -926,6 +1223,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
                 try {
                   await guard("provider");
                   sync();
+                  if (source.kind === "stt" && key === "send")
+                    await checkAudio(batch);
                   return await v.apply(target, args);
                 } catch {
                   void stop(false);
@@ -974,13 +1273,14 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         state,
       });
       await announce();
+      published = true;
       const store: VoiceSessionStore = {
         async get(key) {
           check(key === session);
           return tx(who, async (t, r) => {
             check(r.active?.id === connection);
             await allow(t, r, who, mode, "inspect");
-            check(!r.purged && r.version === 3);
+            check(!r.purged && r.version === 4);
             await policy(t, r, who);
             const snap = copy(r.snapshot);
             if (snap) for (const turn of snap.turns) delete turn.attachments;
@@ -1072,7 +1372,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         try {
           check(!signal.aborted);
           const binary = raw instanceof ArrayBuffer || ArrayBuffer.isView(raw);
-          if (binary) check(raw.byteLength <= 65536);
+          if (binary) check(published && raw.byteLength <= 64068);
           const data = binary
             ? copy(raw)
             : typeof raw === "string"
@@ -1080,11 +1380,18 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
               : JSON.stringify(raw);
           check(
             typeof data === "string"
-              ? Buffer.byteLength(data) <= 2048
+              ? Buffer.byteLength(data) <= 32768
               : data.byteLength > 0 && data.byteLength <= 65536,
           );
           if (typeof data === "string") {
             const msg = JSON.parse(data);
+            if (msg.type === "capture_stop") {
+              check(
+                mode === "speaker" && id(msg.grant) && cancelled.size < 256,
+              );
+              cancelled.add(msg.grant);
+              half = undefined;
+            }
             if (mode === "speaker" && msg.type === "close") return stop(true);
             if (["pause", "end", "interrupt"].includes(msg.type)) {
               await ready;
@@ -1105,6 +1412,14 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
                   return;
                 }
                 check(mode === "speaker" && handle);
+                if (
+                  [
+                    "capture_request",
+                    "capture_activate",
+                    "capture_stop",
+                  ].includes(msg.type)
+                )
+                  return capture(msg);
                 if (msg.type === "end_turn") return handle.commitTurn("manual");
                 if (msg.type === "close") {
                   void stop(true);
@@ -1118,17 +1433,15 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
                 return;
               }
               check(mode === "speaker" && handle);
-              broadcast(
-                "audio",
+              await ingest(
                 data instanceof ArrayBuffer
-                  ? data
+                  ? new Uint8Array(data)
                   : new Uint8Array(
                       data.buffer,
                       data.byteOffset,
                       data.byteLength,
                     ),
               );
-              await handle.receiveAudio(data);
             })
             .finally(() => {
               pending--;
@@ -1400,7 +1713,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         p = copy(proof);
       await tx(who, async (t, r, save) => {
         check(
-          (!r.version || r.version === 2) &&
+          (!r.version || r.version === 2 || r.version === 3) &&
             !r.active &&
             hash(r) === expected &&
             (decision === "adopt" || decision === "quarantine"),
@@ -1418,7 +1731,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         } else clear(r);
         r.grants = [];
         r.generation++;
-        r.version = 3;
+        r.version = 4;
         r.reviews.push(p);
         save();
       });

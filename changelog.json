@@ -6,6 +6,39 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require managed capture grants, ordered audio and explicit restart after device loss.",
+					"symbols": [
+						"managedBrowserVoice",
+						"BrowserVoiceHost",
+						"createVoiceStream",
+						"createVoiceController",
+						"VoiceStream",
+						"VoiceController",
+						"VoiceCaptureOptions",
+						"createMicrophoneCapture",
+						"applyBrowserNoiseSuppression",
+						"managedVoiceRecordings",
+						"BrowserNoiseSuppressorOptions",
+						"VoiceConnectionOptions",
+						"VoiceStreamService",
+						"useVoiceController",
+						"useVoiceStream",
+						"VoiceControllerService",
+						"createVoiceConnection"
+					],
+					"migration": {
+						"instruction": "Drain connections, adopt version 4 rows offline, bind verified capture proofs, and replace raw audio with ordered grants. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.16.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require exact interruption commands and fence late playback and pending turns.",
 					"symbols": [
 						"managedBrowserVoice",

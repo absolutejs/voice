@@ -427,12 +427,6 @@ const initVoiceHTMXRoot = (root: HTMLElement) => {
   const guidedVoice = createVoiceController(guidedPath, {
     capture: {
       onAudio: (audio, sendAudio) => {
-        if (guidedBargeInBinding) {
-          guidedBargeInBinding.sendAudio(audio);
-
-          return;
-        }
-
         sendAudio(audio);
       },
       onLevel: (level) => {
@@ -449,12 +443,6 @@ const initVoiceHTMXRoot = (root: HTMLElement) => {
   const generalVoice = createVoiceController(generalPath, {
     capture: {
       onAudio: (audio, sendAudio) => {
-        if (generalBargeInBinding) {
-          generalBargeInBinding.sendAudio(audio);
-
-          return;
-        }
-
         sendAudio(audio);
       },
       onLevel: (level) => {

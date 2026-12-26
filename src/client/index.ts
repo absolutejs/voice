@@ -477,3 +477,12 @@ export type {
   VoiceWorkflowStatusClientOptions,
   VoiceWorkflowStatusSnapshot,
 } from "./workflowStatus";
+
+export type { MicrophoneInput } from "../core/types";
+export type {
+  CaptureClaim,
+  CaptureGrant,
+  CaptureProof,
+  CaptureSource,
+  CaptureLease,
+} from "../core/captureProtocol";

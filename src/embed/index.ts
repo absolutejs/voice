@@ -47,6 +47,7 @@ export const mount = (
   target: string | HTMLElement,
   options: VoiceEmbedMountOptions = {},
 ): VoiceEmbedHandle => {
+  if (options.autoStart) throw Error("Explicit capture start required");
   const host = resolveTarget(target);
   const controller = createVoiceController(
     options.path ?? "/voice",
@@ -94,10 +95,6 @@ export const mount = (
 
   const unsubscribe = controller.subscribe(render);
   render();
-
-  if (options.autoStart) {
-    void controller.startRecording();
-  }
 
   return {
     controller,

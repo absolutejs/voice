@@ -28,6 +28,7 @@ describe("applyBrowserNoiseSuppression", () => {
     // bun test runs in a non-browser environment; AudioContext is undefined.
     await expect(
       applyBrowserNoiseSuppression({
+        synthetic: true,
         processorName: "rnnoise-processor",
         stream: {} as MediaStream,
         workletUrl: "/rnnoise.js",

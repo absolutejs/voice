@@ -1,3 +1,5 @@
+import { captureClient } from "./captureClient";
+import type { BeginCapture } from "../core/captureProtocol";
 import type {
   VoiceClientMessage,
   VoiceConnectionOptions,
@@ -60,6 +62,7 @@ type VoiceConnectionState = {
 };
 
 type VoiceConnectionHandle = {
+  beginCapture: BeginCapture;
   callControl: (
     message: Omit<
       VoiceClientMessage & { type: "call_control" },
@@ -93,6 +96,9 @@ const noopAsync = () => Promise.resolve();
 const noopUnsubscribe = () => noop;
 
 const NOOP_CONNECTION: VoiceConnectionHandle = {
+  beginCapture: async () => {
+    throw Error("Unavailable");
+  },
   callControl: noopAsync,
   close: noop,
   disconnect: noop,
@@ -221,6 +227,7 @@ export const createVoiceConnection = (
       return Promise.reject(Error("No current Voice turn"));
     }
     stopping = true;
+    captures.clear();
     const key = crypto.randomUUID();
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     stopAck = {
@@ -276,6 +283,11 @@ export const createVoiceConnection = (
     ws: null,
   };
 
+  const captures = captureClient(options.proveCapture, () =>
+    !stopping && !disposed && identity && state.ws?.readyState === 1
+      ? { ...identity, ws: state.ws }
+      : undefined,
+  );
   const emitConnection = (
     reconnect: VoiceServerMessage & { type: "connection" },
   ) => {
@@ -539,6 +551,10 @@ export const createVoiceConnection = (
             finishStop(true);
           return;
         }
+        if (frame.type === "capture_grant" || frame.type === "capture_active") {
+          captures.message(frame);
+          return;
+        }
         if (frame.type === "voice_state") {
           const { sessionId, connectionId, turnId } = frame;
           if (
@@ -599,6 +615,7 @@ export const createVoiceConnection = (
       finishStop();
       waiting = false;
       identity = undefined;
+      captures.clear();
       state.ws = null;
       state.isConnected = false;
       clearTimers();
@@ -709,6 +726,7 @@ export const createVoiceConnection = (
   };
 
   const sendAudio = (audio: Uint8Array | ArrayBuffer) => {
+    if (options.synthetic !== true) throw Error("Use a capture lease");
     sendSerialized(audio);
   };
 
@@ -748,6 +766,7 @@ export const createVoiceConnection = (
   const close = (reason = "client-close") => {
     finishStop();
     disposed = true;
+    captures.clear();
     reconnectPreparationAbort?.abort();
     reconnectPreparationAbort = null;
     lifecycleGeneration += 1;
@@ -771,6 +790,7 @@ export const createVoiceConnection = (
   const disconnect = () => {
     finishStop();
     disposed = true;
+    captures.clear();
     reconnectPreparationAbort?.abort();
     reconnectPreparationAbort = null;
     lifecycleGeneration += 1;
@@ -816,6 +836,7 @@ export const createVoiceConnection = (
     getScenarioId: () => state.scenarioId ?? "",
     awaitingTurn: () => waiting && !stopping,
     interruptTurn,
+    beginCapture: captures.begin,
     getSessionId: () => state.sessionId,
   };
 };
