@@ -459,3 +459,26 @@ test("player reports a partial PCM frame discarded at a turn boundary", async ()
 
   await player.close();
 });
+
+test("auto start ignores late interrupted frames and plays a distinct turn", async () => {
+  const fixture = createSource(),
+    context = new FakeAudioContext();
+  const player = createVoiceAudioPlayer(fixture.source, {
+    autoStart: true,
+    createAudioContext: () => context as never,
+  });
+  fixture.push(pcmChunk("old"));
+  await Bun.sleep(5);
+  expect(context.sources.length).toBe(1);
+  await player.interrupt();
+  fixture.push(pcmChunk("old"));
+  await Bun.sleep(5);
+  expect(context.sources.length).toBe(1);
+  fixture.push(pcmChunk("next"));
+  await Bun.sleep(5);
+  expect(context.sources.length).toBe(2);
+  fixture.push(pcmChunk("next"));
+  await player.close();
+  await Bun.sleep(5);
+  expect(context.sources.length).toBe(2);
+});

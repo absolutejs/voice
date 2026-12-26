@@ -6,6 +6,26 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require exact interruption commands and fence late playback and pending turns.",
+					"symbols": [
+						"managedBrowserVoice",
+						"createVoiceStream",
+						"createVoiceDuplexController",
+						"createVoiceAudioPlayer"
+					],
+					"migration": {
+						"instruction": "Drain existing connections and upgrade browser and monitor clients together. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.15.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require authorized call control and independently verified handoffs.",
 					"symbols": [
 						"createVoiceWebhookHandoffAdapter",

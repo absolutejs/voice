@@ -188,6 +188,23 @@ export const createVoiceAudioPlayer = (
   let stretcher: TimeStretcher | null = null;
   let queueEndTime = 0;
   let syncPromise = Promise.resolve();
+  let epoch = 0,
+    closed = false,
+    interrupted = false;
+  const fenced = new Set<string>();
+  function retire() {
+    epoch++;
+    interrupted = true;
+    pendingFrameBytes = new Uint8Array();
+    pendingFrameFormat = null;
+    pendingFrameTurnId = undefined;
+    for (const chunk of source.assistantAudio)
+      if (chunk.turnId) fenced.add(chunk.turnId);
+    if (audioContext) muteOutputGain(audioContext);
+  }
+  const playable = (chunk: VoiceAudioChunk) =>
+    !interrupted || (!!chunk.turnId && !fenced.has(chunk.turnId));
+
   let interruptStartedAt: number | null = null;
   let interruptPromise: Promise<void> | null = null;
   let resolveInterruptPromise: (() => void) | null = null;
@@ -476,6 +493,7 @@ export const createVoiceAudioPlayer = (
 
   const scheduleChunk = async (chunk: VoiceAudioChunk) => {
     const context = await ensureAudioContext();
+    if (closed || !state.isActive || !playable(chunk)) return;
     const alignedChunk = frameAlignedChunk(chunk);
     if (!alignedChunk) return;
     const buffer = decodePCM16LEChunk(context, alignedChunk);
@@ -543,7 +561,12 @@ export const createVoiceAudioPlayer = (
       return;
     }
 
-    const nextChunks = source.assistantAudio.slice(state.processedChunkCount);
+    const ticket = epoch;
+    const size = source.assistantAudio.length;
+    const nextChunks = source.assistantAudio.slice(
+      state.processedChunkCount,
+      size,
+    );
     if (nextChunks.length === 0) {
       return;
     }
@@ -551,11 +574,13 @@ export const createVoiceAudioPlayer = (
     try {
       clearError();
       for (const chunk of nextChunks) {
+        if (ticket !== epoch || closed) return;
         await scheduleChunk(chunk);
+        if (ticket !== epoch || closed) return;
       }
 
       setState({
-        processedChunkCount: source.assistantAudio.length,
+        processedChunkCount: size,
         queuedChunkCount: state.queuedChunkCount + nextChunks.length,
       });
     } catch (error) {
@@ -575,11 +600,29 @@ export const createVoiceAudioPlayer = (
     return syncPromise;
   };
 
+  let seenAudio = false;
   const unsubscribeSource = source.subscribe(() => {
+    if (!source.assistantAudio.length && seenAudio) {
+      seenAudio = false;
+      retire();
+      stopQueuedPlayback({ forceClear: true });
+      stretcher?.reset();
+      markPlayerInactive();
+      setState({
+        processedChunkCount: 0,
+        activeSourceCount: 0,
+        isActive: false,
+        isPlaying: false,
+      });
+      return;
+    }
+    if (source.assistantAudio.length) seenAudio = true;
     if (
       options.autoStart &&
       !state.isActive &&
-      source.assistantAudio.length > 0
+      source.assistantAudio.length > 0 &&
+      !closed &&
+      source.assistantAudio.slice(state.processedChunkCount).some(playable)
     ) {
       void player.start();
 
@@ -596,6 +639,8 @@ export const createVoiceAudioPlayer = (
       return state.activeSourceCount;
     },
     close: async () => {
+      closed = true;
+      retire();
       markPlayerInactive();
       unsubscribeSource();
       stopQueuedPlayback({ forceClear: true });
@@ -671,8 +716,12 @@ export const createVoiceAudioPlayer = (
       };
     },
     interrupt: async () => {
+      if (closed) return;
+      retire();
+      if (interruptPromise) return interruptPromise;
       const startedAt = Date.now();
       const context = await ensureAudioContext();
+      if (closed) return;
       interruptStartedAt = startedAt;
       muteOutputGain(context);
       const playbackStopLatencyMs =
@@ -755,14 +804,18 @@ export const createVoiceAudioPlayer = (
       applyOutputGain(audioContext);
     },
     start: async () => {
+      if (closed || interruptPromise) return;
+      const ticket = epoch;
       try {
         clearError();
         const context = await ensureAudioContext();
+        if (ticket !== epoch || closed) return;
         applyOutputGain(context);
         if (context.state === "suspended") {
           await context.resume();
         }
 
+        if (ticket !== epoch || closed) return;
         markPlayerActive();
         setState({
           activeSourceCount: sourceNodes.size,

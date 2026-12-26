@@ -51,6 +51,8 @@ export class VoiceStreamService {
         unsubscribe();
         stream.close();
       },
+      interruptTurn: stream.interruptTurn,
+      awaitingTurn: stream.awaitingTurn,
       endTurn: () => stream.endTurn(),
       error: computed(() => errorSignal()),
       isConnected: computed(() => isConnectedSignal()),

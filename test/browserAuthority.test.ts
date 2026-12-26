@@ -24,7 +24,8 @@ test("unguarded legacy entry points require fixtures", () => {
   expect(() => createVoiceSession({} as never)).toThrow();
   expect(() => createVoiceLiveMonitorRoutes({} as never)).toThrow();
 });
-async function fixture() {
+async function fixture(delay = false) {
+  const gate = Promise.withResolvers<void>();
   const db = new SQL(process.env.RECORD_TEST_URL!);
   await db.unsafe(browserVoiceDDL + ";" + providerBudgetPostgresSchemaSql());
   const tenant = crypto.randomUUID();
@@ -72,6 +73,9 @@ async function fixture() {
     session: "same",
   };
   const state = {
+    gate,
+    signal: undefined as AbortSignal | undefined,
+    reconciled: false,
     allowed: true,
     stopped: true,
     verify: true,
@@ -148,7 +152,12 @@ async function fixture() {
     async turnKey() {
       return "business";
     },
-    async turn() {
+    async reconcileInterruption() {
+      return state.reconciled;
+    },
+    async turn(b, t, k, signal) {
+      state.signal = signal;
+      if (delay) await gate.promise;
       state.turns++;
       return {
         evidence: "provider",
@@ -179,10 +188,14 @@ async function fixture() {
   async function grant(
     mode: "speaker" | "audio" | "control" | "transcript" = "speaker",
     opts: Record<string, string> = {},
+    resume = "",
   ) {
     const headers = new Headers({ origin, ...opts });
     const res = await api.issue(
-      new Request(origin + "/voice/grant", { method: "POST", headers }),
+      new Request(origin + "/voice/grant?resume=" + resume, {
+        method: "POST",
+        headers,
+      }),
       "same",
       mode,
     );
@@ -279,7 +292,7 @@ pg("unknown turn blocks reconnect and settlement until reviewed", async () => {
   }
 });
 pg(
-  "committed history resumes without replay, monitor scopes and duplicate controls",
+  "committed history resumes without replay, monitor scopes and state",
   async () => {
     const { db, api, state, grant, connect, say, messages } = await fixture();
     try {
@@ -305,10 +318,7 @@ pg(
         "control",
       );
       await control.ready;
-      await control.receive({ type: "pause", requestId: "command" });
-      await control.receive({ type: "pause", requestId: "command" });
-      expect(state.controls).toBe(1);
-      await control.receive({ type: "resume", requestId: "resume" });
+      expect(JSON.stringify(audio)).toContain("voice_state");
       await c.receive(new Uint8Array(320));
       await say(c);
       await c.close();
@@ -430,7 +440,7 @@ pg(
         .update(JSON.stringify(["browser", scope.tenant, scope.session]))
         .digest("hex");
       await host.ledger.transaction(key, async (_, row, save) => {
-        delete row!.version;
+        row!.version = 2;
         delete row!.history;
         save(row!);
       });
@@ -455,3 +465,104 @@ pg(
     }
   },
 );
+
+for (const kind of ["interrupt", "pause", "end", "close"] as const)
+  pg("preempt delayed turn with " + kind, async () => {
+    const { connect, api, grant, state, db, scope, say, messages } =
+      await fixture(true);
+    try {
+      const c = await connect();
+      const ctrl = api.open(
+        await grant("control", { actor: "operator" }),
+        "same",
+        {
+          send(data) {
+            messages.push(data);
+          },
+          close() {},
+        },
+        "control",
+      );
+      await ctrl.ready;
+      const work = say(c).catch(() => {});
+      for (let i = 0; !state.signal && i < 300; i++) await Bun.sleep(10);
+      expect(state.signal).toBeDefined();
+      const events = () =>
+        messages
+          .filter((x) => typeof x === "string")
+          .map((x) => JSON.parse(x as string));
+      const current = events()
+        .filter((x) => x.type === "voice_state" && x.turnId)
+        .at(-1);
+      expect(current.turnId).toBeTruthy();
+      const cmd = (kind === "end" || kind === "pause" ? ctrl : c).receive({
+        ...current,
+        type: kind,
+        requestId: "command",
+      });
+      for (let i = 0; !state.signal!.aborted && i < 150; i++)
+        await Bun.sleep(10);
+      expect(state.signal!.aborted).toBe(true);
+      state.gate.resolve();
+      await Promise.allSettled([work, cmd, c.close()]);
+      expect(JSON.stringify(messages)).not.toContain("protected answer");
+      expect(state.turns).toBe(1);
+      const report = await api.inspect(scope);
+      expect(report.held).toBe(true);
+      expect(report.unresolved).toHaveLength(1);
+      await expect(grant()).rejects.toThrow();
+      if (kind !== "close") {
+        expect(
+          events().filter((x) => x.type === "voice_stop_ack"),
+        ).toHaveLength(1);
+        expect(report.interruption?.turnId).toBe(current.turnId);
+        const outcomes = [
+          { ...report.unresolved[0]!, noEffect: true, evidence: "verified" },
+        ];
+        await expect(
+          api.recover(scope, report.digest, proof, outcomes),
+        ).rejects.toThrow();
+        state.reconciled = true;
+        await api.recover(scope, report.digest, proof, outcomes);
+        await expect(grant()).rejects.toThrow();
+        if (kind === "end")
+          await expect(grant("speaker", {}, "command")).rejects.toThrow();
+        else {
+          const next = api.open(await grant("speaker", {}, "command"), "same", {
+            send() {},
+            close() {},
+          });
+          await next.ready;
+          await next.close();
+        }
+      }
+    } finally {
+      state.gate.resolve();
+      await db.close();
+    }
+  });
+pg("stale monitor cannot end a different connection", async () => {
+  const { api, db, scope, connect, grant, state } = await fixture();
+  try {
+    const c = await connect();
+    const control = api.open(
+      await grant("control", { actor: "operator" }),
+      "same",
+      { send() {}, close() {} },
+      "control",
+    );
+    await control.ready;
+    await control.receive({
+      type: "end",
+      sessionId: "same",
+      connectionId: "stale",
+      turnId: null,
+      requestId: "stale",
+    });
+    expect(state.controls).toBe(0);
+    expect((await api.inspect(scope)).active).toBeDefined();
+    await c.close();
+  } finally {
+    await db.close();
+  }
+});

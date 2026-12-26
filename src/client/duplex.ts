@@ -21,7 +21,12 @@ const shouldInterruptForLevel = (
 export const bindVoiceBargeIn = <TResult = unknown>(
   controller: Pick<
     VoiceController<TResult>,
-    "partial" | "sendAudio" | "sessionId" | "subscribe"
+    | "awaitingTurn"
+    | "interruptTurn"
+    | "partial"
+    | "sendAudio"
+    | "sessionId"
+    | "subscribe"
   >,
   player: Pick<
     VoiceAudioPlayer,
@@ -39,7 +44,10 @@ export const bindVoiceBargeIn = <TResult = unknown>(
       NonNullable<VoiceBargeInOptions["monitor"]>["recordRequested"]
     >[0]["reason"],
   ) => {
-    if (!player.isPlaying || options.enabled === false) {
+    if (
+      (!player.isPlaying && !controller.awaitingTurn?.()) ||
+      options.enabled === false
+    ) {
       options.monitor?.recordSkipped({
         reason,
         sessionId: controller.sessionId,
@@ -52,14 +60,16 @@ export const bindVoiceBargeIn = <TResult = unknown>(
       reason,
       sessionId: controller.sessionId,
     });
-    void player.interrupt().then(() => {
-      options.monitor?.recordStopped({
-        latencyMs: player.lastInterruptLatencyMs,
-        playbackStopLatencyMs: player.lastPlaybackStopLatencyMs,
-        reason,
-        sessionId: controller.sessionId,
-      });
-    });
+    void Promise.all([player.interrupt(), controller.interruptTurn?.()])
+      .then(() => {
+        options.monitor?.recordStopped({
+          latencyMs: player.lastInterruptLatencyMs,
+          playbackStopLatencyMs: player.lastPlaybackStopLatencyMs,
+          reason,
+          sessionId: controller.sessionId,
+        });
+      })
+      .catch(() => {});
   };
 
   const unsubscribe = controller.subscribe(() => {
@@ -70,6 +80,7 @@ export const bindVoiceBargeIn = <TResult = unknown>(
     }
 
     if (!lastPartial && controller.partial) {
+      lastPartial = controller.partial;
       interruptIfPlaying("partial-transcript");
     }
 
@@ -111,6 +122,9 @@ export const createVoiceDuplexController = <TResult = unknown>(
   const audioPlayer = createVoiceAudioPlayer(controller, options.audioPlayer);
   let appliedPlaybackRate = controller.playbackRate;
   const unsubscribePlaybackRate = controller.subscribe(() => {
+    if (!controller.isConnected && audioPlayer.isPlaying)
+      void audioPlayer.interrupt().catch(() => {});
+
     if (
       controller.playbackRate !== null &&
       controller.playbackRate !== appliedPlaybackRate
@@ -138,7 +152,7 @@ export const createVoiceDuplexController = <TResult = unknown>(
         reason: "manual-interrupt",
         sessionId: controller.sessionId,
       });
-      await audioPlayer.interrupt();
+      await Promise.all([audioPlayer.interrupt(), controller.interruptTurn()]);
       options.bargeIn?.monitor?.recordStopped({
         latencyMs: audioPlayer.lastInterruptLatencyMs,
         playbackStopLatencyMs: audioPlayer.lastPlaybackStopLatencyMs,

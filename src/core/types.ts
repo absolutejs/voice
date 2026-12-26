@@ -2267,6 +2267,8 @@ export type VoiceStream<TResult = unknown> = {
   /** Release the transport without terminally completing the server session. */
   disconnect: () => void;
   start: (input?: { scenarioId?: string; sessionId?: string }) => Promise<void>;
+  awaitingTurn: () => boolean;
+  interruptTurn: () => Promise<void>;
   endTurn: () => void;
   error: string | null;
   getServerSnapshot: () => VoiceStreamState<TResult>;
@@ -2389,6 +2391,8 @@ export type VoiceController<TResult = unknown> = {
   close: (reason?: string) => void;
   /** Release the transport while leaving the server session resumable. */
   disconnect: () => void;
+  awaitingTurn: () => boolean;
+  interruptTurn: () => Promise<void>;
   endTurn: () => void;
   start: (input?: { scenarioId?: string; sessionId?: string }) => Promise<void>;
   error: string | null;
