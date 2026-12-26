@@ -61,6 +61,8 @@ export function useVoiceStream<TResult = unknown>(
     callControl: (message: Parameters<typeof stream.callControl>[0]) =>
       stream.callControl(message),
     close: () => destroy(),
+    interruptTurn: stream.interruptTurn,
+    awaitingTurn: stream.awaitingTurn,
     endTurn: () => stream.endTurn(),
     sendAudio: (audio: Uint8Array | ArrayBuffer) => stream.sendAudio(audio),
     simulateDisconnect: () => stream.simulateDisconnect(),

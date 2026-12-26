@@ -879,3 +879,57 @@ test("managed browser awaits fresh approval and drops early controls", async () 
   await Bun.sleep(25);
   expect(opened).toBe(1);
 });
+
+test("managed interrupt binds exact pre-audio turn, rejects foreign acknowledgements and drops late frames", async () => {
+  let ws: any;
+  const sent: string[] = [];
+  class Socket {
+    readyState = 1;
+    constructor() {
+      ws = this;
+    }
+    send(x: string) {
+      sent.push(x);
+    }
+    close() {}
+  }
+  Object.assign(globalThis, {
+    WebSocket: Socket,
+    window: {
+      location: { hostname: "voice.test", port: "", protocol: "https:" },
+    },
+  });
+  const c = createVoiceConnection("/voice", {
+    authorizeSocket: async () => {},
+    sessionId: "session",
+  });
+  const events: unknown[] = [];
+  c.subscribe((m) => events.push(m));
+  await Bun.sleep(10);
+  const signal = {
+    sessionId: "session",
+    connectionId: "a".repeat(64),
+    turnId: "first",
+  };
+  const emit = (data: any) => ws.onmessage({ data: JSON.stringify(data) });
+  emit({ ...signal, type: "voice_state" });
+  expect(c.awaitingTurn()).toBe(true);
+  emit({ ...signal, type: "audio", connectionId: "c".repeat(64) });
+  expect(events).toHaveLength(0);
+  let done = false;
+  const pending = c.interruptTurn().then(() => {
+    done = true;
+  });
+  const cmd = JSON.parse(sent.at(-1)!);
+  expect(cmd.type).toBe("interrupt");
+  const ack = { ...cmd, action: "interrupt", type: "voice_stop_ack" };
+  emit({ ...ack, turnId: "wrong" });
+  emit({ ...signal, type: "audio" });
+  await Bun.sleep(0);
+  expect(done).toBe(false);
+  expect(events).toHaveLength(0);
+  emit(ack);
+  await pending;
+  expect(done).toBe(true);
+  c.disconnect();
+});

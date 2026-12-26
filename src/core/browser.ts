@@ -58,7 +58,7 @@ type Review = {
 type Receipt = {
   key: string;
   digest: string;
-  kind: "turn" | "pause" | "resume" | "end";
+  kind: "interrupt" | "turn" | "pause" | "resume" | "end";
   status: "started" | "confirmed" | "excluded";
   evidence?: string;
   result?: VoiceRouteResult;
@@ -74,7 +74,14 @@ type HistoryPolicy = {
 type Row = {
   history?: HistoryPolicy;
   purged?: number;
-  version?: 2;
+  version?: 2 | 3;
+  interruption?: {
+    connectionId: string;
+    turnId: string | null;
+    requestId: string;
+    action: "pause" | "interrupt" | "end";
+    resolved?: true;
+  };
 
   legacyOwner?: BrowserVoiceScope;
   binding?: Binding;
@@ -82,7 +89,7 @@ type Row = {
   blocked?: true;
   grants: Grant[];
   generation: number;
-  active?: { id: string; heartbeat: number };
+  active?: { id: string; heartbeat: number; turnId?: string };
   held?: boolean;
   ended?: boolean;
   final?: { actualMicros: number; evidence: string };
@@ -116,7 +123,7 @@ const same = (a: BrowserVoiceScope, b: BrowserVoiceScope) =>
   hash(identity(a)) === hash(identity(b));
 const slot = (s: BrowserVoiceScope) => hash(["browser", s.tenant, s.session]);
 const initial = (): Row => ({
-  version: 2,
+  version: 3,
   grants: [],
   generation: 0,
   receipts: [],
@@ -196,6 +203,7 @@ type Phase =
   | "output"
   | "provider"
   | "turn"
+  | "resume"
   | "control"
   | "review"
   | "close"
@@ -241,6 +249,12 @@ export type BrowserVoiceHost<T> = {
     signal: AbortSignal,
   ): Promise<{ result: VoiceRouteResult; evidence: string }>;
   verify(tx: T, binding: Binding, receipt: Receipt): Promise<boolean>;
+  reconcileInterruption(
+    tx: T,
+    binding: Binding,
+    command: NonNullable<Row["interruption"]>,
+    proof: Review,
+  ): Promise<boolean>;
   stopped(tx: T, binding: Binding, connection: string): Promise<boolean>;
   statement(binding: Binding): Promise<{
     reservation: string;
@@ -273,7 +287,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
   const h = { ...input },
     url = new URL(h.origin);
   check(
-    url.protocol === "https:" &&
+    typeof h.reconcileInterruption === "function" &&
+      url.protocol === "https:" &&
       url.origin === h.origin &&
       !h.path.includes("//") &&
       /^\/[\w/-]+$/.test(h.path) &&
@@ -284,7 +299,11 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
     {
       connection: string;
       stop: (end: boolean) => Promise<void>;
-      control: (action: "pause" | "resume" | "end") => Promise<void>;
+      state: () => {
+        connectionId: string;
+        sessionId: string;
+        turnId: string | null;
+      };
     }
   >();
   const observers = new Map<
@@ -352,7 +371,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         phase,
       )
     ) {
-      check(r.version === 2 && !r.purged);
+      check(r.version === 3 && !r.purged);
       await policy(t, r, who);
     }
     check(
@@ -398,7 +417,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
   }
   function usable(r: Row) {
     check(
-      r.version === 2 &&
+      r.version === 3 &&
         !r.blocked &&
         !r.held &&
         !r.ended &&
@@ -414,6 +433,15 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
     await tx(
       who,
       async (t, r, save) => {
+        if (mode === "speaker" && r.interruption) {
+          check(
+            r.interruption.resolved &&
+              !r.ended &&
+              new URL(req.url).searchParams.get("resume") ===
+                r.interruption.requestId,
+          );
+          await allow(t, r, who, mode, "resume", r.interruption);
+        }
         usable(r);
         if (mode === "speaker")
           check(
@@ -505,6 +533,11 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
             );
         }
         check(same(who, r.binding.owner));
+        if (r.interruption) {
+          check(r.interruption.resolved);
+          await allow(t, r, who, mode, "resume", r.interruption);
+          delete r.interruption;
+        }
         r.active = { id: token(), heartbeat: Date.now() };
         r.generation++;
         r.grants = [];
@@ -558,6 +591,18 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         });
     }, 1000);
     let deadline = setTimeout(() => void stop(false), 5000);
+    let currentTurn: string | null = null;
+    const state = () => ({
+      sessionId: session,
+      connectionId: sync().connection,
+      turnId: currentTurn,
+    });
+    async function announce() {
+      const msg = JSON.stringify({ type: "voice_state", ...state() });
+      await guard("output");
+      await socket.send(msg);
+      broadcast("control", msg);
+    }
     function sync() {
       check(
         admitted &&
@@ -643,7 +688,9 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
               clean && (await h.stopped(t, copy(b), connection)) === true;
             if (verified) delete r.active;
             r.held =
-              !verified || r.receipts.some((x) => x.status === "started");
+              !!r.interruption ||
+              !verified ||
+              r.receipts.some((x) => x.status === "started");
             r.ended = !!r.ended || terminal || Date.now() >= b.deadline;
             r.grants = [];
             save();
@@ -677,7 +724,11 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
             if (msg.type === "session" || msg.type === "replay")
               msg.sessionId = session;
             if (msg.type === "replay") msg.partial = "";
-            if (msg.type === "audio") broadcast("audio", data);
+            if (msg.type === "audio") {
+              if (!currentTurn || msg.turnId !== currentTurn) return;
+              Object.assign(msg, state());
+              broadcast("audio", JSON.stringify(msg));
+            }
             if (msg.type === "final" || msg.type === "assistant")
               broadcast(
                 "transcript",
@@ -705,6 +756,8 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         const rec = r.receipts.find((x) => x.key === key);
         check(
           r.active?.id === connection &&
+            !r.held &&
+            !r.ended &&
             rec?.status === "started" &&
             id(evidence),
         );
@@ -723,11 +776,14 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       });
     }
     async function turn(turn: VoiceTurnRecord) {
+      const deadline = setTimeout(() => void stop(false), 42000);
       try {
         const { who, b, connection } = sync();
         await guard("turn");
         const intent = await tx(who, async (t, r, save) => {
           check(r.active?.id === connection && !r.held);
+          check(id(turn.id));
+          r.active.turnId = turn.id;
           const key = await h.turnKey(t, copy(b), copy(turn));
           check(id(key));
           const digest = hash([b.reservation, turn]),
@@ -758,11 +814,13 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
           save();
           return rec;
         });
+        currentTurn = turn.id;
+        await announce();
         await guard("turn", intent);
         sync();
         if (intent.result) return intent.result;
         const response = copy(
-          await h.turn(copy(b), copy(turn), intent.key, signal),
+          await bound(h.turn(copy(b), copy(turn), intent.key, signal), 40000),
         );
         check(
           response.result &&
@@ -776,41 +834,72 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       } catch {
         void stop(false);
         throw Error("Turn held for review");
+      } finally {
+        clearTimeout(deadline);
       }
     }
-    async function control(kind: "pause" | "resume" | "end", key: string) {
+
+    async function interrupt(msg: {
+      type: "interrupt" | "pause" | "end";
+      sessionId: string;
+      connectionId: string;
+      turnId: string | null;
+      requestId: string;
+    }) {
       const { who, connection, b } = sync();
-      check(mode === "control" && id(key));
-      await guard("control", { kind, key });
-      const start = await tx(who, async (t, r, save) => {
-        check(r.active?.id === connection && !r.held);
-        const digest = hash([who, connection, kind, key]),
-          old = r.receipts.find((x) => x.key === key);
-        if (old) {
-          check(old.status === "confirmed" && old.digest === digest);
-          return false;
-        }
-        const rec: Receipt = { key, kind, digest, status: "started" };
-        await allow(t, r, who, mode, "control", rec);
-        check(!r.receipts.some((x) => x.status === "started"));
+      const target = active.get(slot(who));
+      check(
+        target &&
+          target.connection === connection &&
+          msg.connectionId === connection &&
+          msg.sessionId === session &&
+          id(msg.requestId),
+      );
+      check(
+        mode === "speaker"
+          ? msg.type === "interrupt" && id(msg.turnId)
+          : mode === "control" && (msg.type === "pause" || msg.type === "end"),
+      );
+      const command = {
+        action: msg.type,
+        requestId: msg.requestId,
+        sessionId: session,
+        connectionId: connection,
+        turnId: msg.turnId,
+      };
+      await tx(who, async (t, r, save) => {
+        check(
+          !r.held &&
+            !r.ended &&
+            r.active?.id === connection &&
+            (r.active.turnId ?? null) === msg.turnId &&
+            !r.receipts.some((x) => x.key === msg.requestId),
+        );
+        await allow(t, r, who, mode, "control", command);
+        const receipt: Receipt = {
+          kind: msg.type,
+          key: msg.requestId,
+          digest: hash([who, command]),
+          status: "confirmed",
+          evidence: msg.requestId,
+        };
+        check((await h.verify(t, copy(b), copy(receipt))) === true);
         sync();
-        r.receipts.push(rec);
+        r.receipts.push(receipt);
+        r.interruption = command;
+        r.held = true;
+        r.grants = [];
+        if (msg.type === "end") r.ended = true;
         save();
-        return true;
       });
-      if (!start) return;
+      // An acknowledgement proves a durable stop request only. Closure and cost are verified separately.
       try {
-        await guard("control", { kind, key });
-        const target = active.get(slot(who));
-        check(target?.connection === connection);
-        sync();
-        await target.control(kind);
-        await complete(key, {}, key);
-        if (kind === "end") await target.stop(true);
-      } catch {
-        const target = active.get(slot(b.owner));
-        if (target?.connection === connection) await target.stop(false);
-        throw Error("Control held");
+        const sending = socket.send(
+          JSON.stringify({ type: "voice_stop_ack", ...command }),
+        );
+        void Promise.resolve(sending).catch(() => {});
+      } finally {
+        await target.stop(msg.type === "end");
       }
     }
     function adapter<A extends STTAdapter | TTSAdapter>(source: A): A {
@@ -870,29 +959,28 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         check(active.get(k)?.connection === connection);
         const set = observers.get(k) ?? new Set<typeof observer>();
         set.add(observer);
+        if (mode === "control") {
+          await guard("output");
+          await socket.send(
+            JSON.stringify({ type: "voice_state", ...active.get(k)!.state() }),
+          );
+        }
         observers.set(k, set);
         return;
       }
       active.set(k, {
         connection,
         stop,
-        async control(action) {
-          await guard("control", action);
-          check(handle);
-          if (action === "end") {
-            terminal = true;
-            return;
-          }
-          await handle[action]();
-        },
+        state,
       });
+      await announce();
       const store: VoiceSessionStore = {
         async get(key) {
           check(key === session);
           return tx(who, async (t, r) => {
             check(r.active?.id === connection);
             await allow(t, r, who, mode, "inspect");
-            check(!r.purged && r.version === 2);
+            check(!r.purged && r.version === 3);
             await policy(t, r, who);
             const snap = copy(r.snapshot);
             if (snap) for (const turn of snap.turns) delete turn.attachments;
@@ -982,7 +1070,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       close: () => stop(false),
       async receive(raw: unknown) {
         try {
-          check(!signal.aborted && pending < 16);
+          check(!signal.aborted);
           const binary = raw instanceof ArrayBuffer || ArrayBuffer.isView(raw);
           if (binary) check(raw.byteLength <= 65536);
           const data = binary
@@ -995,6 +1083,16 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
               ? Buffer.byteLength(data) <= 2048
               : data.byteLength > 0 && data.byteLength <= 65536,
           );
+          if (typeof data === "string") {
+            const msg = JSON.parse(data);
+            if (mode === "speaker" && msg.type === "close") return stop(true);
+            if (["pause", "end", "interrupt"].includes(msg.type)) {
+              await ready;
+              await interrupt(msg);
+              return;
+            }
+          }
+          check(pending < 16);
           pending++;
           queue = queue
             .then(async () => {
@@ -1006,11 +1104,6 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
                   await socket.send('{"type":"pong"}');
                   return;
                 }
-                if (
-                  mode === "control" &&
-                  ["pause", "resume", "end"].includes(msg.type)
-                )
-                  return control(msg.type, msg.requestId);
                 check(mode === "speaker" && handle);
                 if (msg.type === "end_turn") return handle.commitTurn("manual");
                 if (msg.type === "close") {
@@ -1054,6 +1147,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       return {
         digest: hash(r),
         generation: r.generation,
+        interruption: r.interruption,
         active: r.active,
         held: r.held,
         ended: r.ended,
@@ -1082,7 +1176,11 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
       items = copy(decisions);
     await tx(who, async (t, r, save) => {
       check(
-        r.binding && !r.final && hash(r) === expected && !active.has(slot(who)),
+        r.binding &&
+          same(who, r.binding.owner) &&
+          !r.final &&
+          hash(r) === expected &&
+          !active.has(slot(who)),
       );
       await allow(t, r, who, "speaker", "review");
       await review(t, who, { expected, items }, p);
@@ -1107,6 +1205,21 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
           review: p,
         });
         check((await h.verify(t, copy(r.binding), copy(rec))) === true);
+      }
+      if (r.interruption) {
+        check(
+          (await h.stopped(t, copy(r.binding), r.interruption.connectionId)) ===
+            true,
+        );
+        check(
+          (await h.reconcileInterruption(
+            t,
+            copy(r.binding),
+            copy(r.interruption),
+            copy(p),
+          )) === true,
+        );
+        r.interruption.resolved = true;
       }
       delete r.active;
       r.held = false;
@@ -1287,7 +1400,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         p = copy(proof);
       await tx(who, async (t, r, save) => {
         check(
-          !r.version &&
+          (!r.version || r.version === 2) &&
             !r.active &&
             hash(r) === expected &&
             (decision === "adopt" || decision === "quarantine"),
@@ -1305,7 +1418,7 @@ export function managedBrowserVoice<T>(input: BrowserVoiceHost<T>) {
         } else clear(r);
         r.grants = [];
         r.generation++;
-        r.version = 2;
+        r.version = 3;
         r.reviews.push(p);
         save();
       });

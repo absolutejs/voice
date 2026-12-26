@@ -118,6 +118,8 @@ export const createVoiceStream = <TResult = unknown>(
       store.dispatch({ type: "disconnected" });
       notify();
     },
+    awaitingTurn: connection.awaitingTurn,
+    interruptTurn: connection.interruptTurn,
     endTurn() {
       connection.endTurn();
     },

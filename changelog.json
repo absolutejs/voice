@@ -6,6 +6,33 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"summary": "Require exact interruption commands and fence late playback and pending turns.",
+					"symbols": [
+						"managedBrowserVoice",
+						"createVoiceStream",
+						"createVoiceDuplexController",
+						"createVoiceAudioPlayer",
+						"BrowserVoiceHost",
+						"VoiceStream",
+						"VoiceController",
+						"authorizeVoiceSocket",
+						"bindVoiceBargeIn",
+						"useVoiceStream",
+						"VoiceStreamService"
+					],
+					"migration": {
+						"instruction": "Drain old browser connections, review saved rows and upgrade monitor and stream clients together. Implement reconcileInterruption, use interruptTurn for active turns and authorize a fresh socket with the reviewed resume ID. See README.",
+						"manual": true
+					}
+				}
+			],
+			"date": "2026-12-25",
+			"version": "0.15.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "breaking",
 					"summary": "Require authorized call control and independently verified handoffs.",
 					"symbols": [
 						"createVoiceWebhookHandoffAdapter",

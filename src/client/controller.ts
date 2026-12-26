@@ -76,8 +76,9 @@ export const createVoiceController = <TResult = unknown>(
     };
 
     if (
-      options.autoStopOnComplete !== false &&
-      state.status === "completed" &&
+      (state.status === "failed" ||
+        (options.autoStopOnComplete !== false &&
+          state.status === "completed")) &&
       state.isRecording
     ) {
       capture?.stop();
@@ -223,6 +224,12 @@ export const createVoiceController = <TResult = unknown>(
       return state.call;
     },
     callControl: (message) => stream.callControl(message),
+    awaitingTurn: stream.awaitingTurn,
+    interruptTurn: () => {
+      const ack = stream.interruptTurn();
+      stopRecording();
+      return ack;
+    },
     endTurn: () => stream.endTurn(),
     get error() {
       return state.error;

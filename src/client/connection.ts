@@ -69,6 +69,8 @@ type VoiceConnectionHandle = {
   start: (input?: { sessionId?: string; scenarioId?: string }) => void;
   close: (reason?: string) => void;
   disconnect: () => void;
+  awaitingTurn: () => boolean;
+  interruptTurn: () => Promise<void>;
   endTurn: () => void;
   getReadyState: () => number;
   getScenarioId: () => string;
@@ -94,6 +96,8 @@ const NOOP_CONNECTION: VoiceConnectionHandle = {
   callControl: noopAsync,
   close: noop,
   disconnect: noop,
+  awaitingTurn: () => false,
+  interruptTurn: noopAsync,
   endTurn: noop,
   send: noop,
   sendAudio: noop,
@@ -188,6 +192,56 @@ export const createVoiceConnection = (
       timeout: ReturnType<typeof setTimeout>;
     }
   >();
+  let identity:
+    | { connectionId: string; sessionId: string; turnId: string | null }
+    | undefined;
+  let waiting = false;
+  let stopping = false;
+  let stopAck:
+    | {
+        key: string;
+        resolve: () => void;
+        reject: (reason: Error) => void;
+        timer: ReturnType<typeof setTimeout>;
+      }
+    | undefined;
+  function finishStop(ok = false) {
+    if (!stopAck) return;
+    clearTimeout(stopAck.timer);
+    const pending = stopAck;
+    stopAck = undefined;
+    if (ok) pending.resolve();
+    else pending.reject(Error("Interruption unconfirmed"));
+  }
+  function interruptTurn() {
+    if (options.synthetic === true) return Promise.resolve();
+    const ws = state.ws;
+    if (!ws || ws.readyState !== WS_OPEN || stopping || !identity?.turnId) {
+      if (!stopping) disconnect();
+      return Promise.reject(Error("No current Voice turn"));
+    }
+    stopping = true;
+    const key = crypto.randomUUID();
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    stopAck = {
+      key,
+      resolve,
+      reject,
+      timer: setTimeout(() => {
+        finishStop();
+        disconnect();
+      }, 3000),
+    };
+    try {
+      ws.send(
+        JSON.stringify({ ...identity, type: "interrupt", requestId: key }),
+      );
+    } catch {
+      finishStop();
+      disconnect();
+    }
+    return promise;
+  }
   const shouldReconnect = options.reconnect !== false;
   const maxReconnectAttempts =
     options.maxReconnectAttempts ?? DEFAULT_MAX_RECONNECT_ATTEMPTS;
@@ -464,7 +518,55 @@ export const createVoiceConnection = (
 
     ws.onmessage = (event) => {
       if (state.ws !== ws) return;
+      if (options.synthetic !== true) {
+        let frame;
+        try {
+          frame = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!frame || typeof frame !== "object") return;
+        if (stopping) {
+          if (
+            frame.type === "voice_stop_ack" &&
+            frame.action === "interrupt" &&
+            stopAck &&
+            frame.requestId === stopAck.key &&
+            frame.sessionId === identity?.sessionId &&
+            frame.connectionId === identity?.connectionId &&
+            frame.turnId === identity?.turnId
+          )
+            finishStop(true);
+          return;
+        }
+        if (frame.type === "voice_state") {
+          const { sessionId, connectionId, turnId } = frame;
+          if (
+            sessionId !== state.sessionId ||
+            typeof connectionId !== "string" ||
+            !/^[a-f0-9]{64}$/.test(connectionId) ||
+            (identity && identity.connectionId !== connectionId) ||
+            (turnId !== null &&
+              (typeof turnId !== "string" ||
+                !/^[A-Za-z0-9_.:@-]{1,192}$/.test(turnId)))
+          )
+            return disconnect();
+          waiting = turnId !== null;
+          identity = { connectionId, sessionId, turnId };
+          return;
+        }
+        if (
+          frame.type === "audio" &&
+          (!identity?.turnId ||
+            frame.turnId !== identity.turnId ||
+            frame.sessionId !== identity.sessionId ||
+            frame.connectionId !== identity.connectionId)
+        )
+          return;
+      }
       const parsed = parseServerMessage(event);
+      if (parsed?.type === "audio" || parsed?.type === "assistant")
+        waiting = false;
       if (!parsed) {
         return;
       }
@@ -494,12 +596,16 @@ export const createVoiceConnection = (
 
     ws.onclose = (event) => {
       if (state.ws !== ws) return;
+      finishStop();
+      waiting = false;
+      identity = undefined;
       state.ws = null;
       state.isConnected = false;
       clearTimers();
       rejectPendingCallControls("Voice connection interrupted");
 
       const reconnectable =
+        !stopping &&
         shouldReconnect &&
         event.code !== WS_NORMAL_CLOSURE &&
         event.code !== WS_UNAUTHORIZED &&
@@ -531,6 +637,13 @@ export const createVoiceConnection = (
         );
       }
 
+      if (
+        options.synthetic !== true &&
+        (stopping || !shouldReconnect || event.code === WS_NORMAL_CLOSURE)
+      ) {
+        emitTerminalFailure("Voice session stopped");
+        return;
+      }
       if (reconnectable) {
         scheduleReconnect();
       } else if (shouldReconnect && event.code !== WS_NORMAL_CLOSURE) {
@@ -554,7 +667,7 @@ export const createVoiceConnection = (
   };
 
   const sendSerialized = (value: string | Uint8Array | ArrayBuffer) => {
-    if (disposed) return;
+    if (disposed || stopping) return;
     if (state.ws?.readyState === WS_OPEN) {
       state.ws.send(toSendable(value));
 
@@ -633,6 +746,7 @@ export const createVoiceConnection = (
   };
 
   const close = (reason = "client-close") => {
+    finishStop();
     disposed = true;
     reconnectPreparationAbort?.abort();
     reconnectPreparationAbort = null;
@@ -655,6 +769,7 @@ export const createVoiceConnection = (
   };
 
   const disconnect = () => {
+    finishStop();
     disposed = true;
     reconnectPreparationAbort?.abort();
     reconnectPreparationAbort = null;
@@ -699,17 +814,21 @@ export const createVoiceConnection = (
     subscribe,
     getReadyState: () => state.ws?.readyState ?? WS_CLOSED,
     getScenarioId: () => state.scenarioId ?? "",
+    awaitingTurn: () => waiting && !stopping,
+    interruptTurn,
     getSessionId: () => state.sessionId,
   };
 };
 
 export async function authorizeVoiceSocket({
+  resume,
   path,
   sessionId,
   signal,
 }: {
   path: string;
   sessionId: string;
+  resume?: string;
   signal: AbortSignal;
 }) {
   if (
@@ -719,7 +838,10 @@ export async function authorizeVoiceSocket({
   )
     throw Error("Invalid Voice path");
   const response = await fetch(
-    path + "/grant?sessionId=" + encodeURIComponent(sessionId),
+    path +
+      "/grant?sessionId=" +
+      encodeURIComponent(sessionId) +
+      (resume ? "&resume=" + encodeURIComponent(resume) : ""),
     {
       signal,
       credentials: "same-origin",
