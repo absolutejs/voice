@@ -11,10 +11,17 @@
 						"managedBrowserVoice",
 						"createVoiceStream",
 						"createVoiceDuplexController",
-						"createVoiceAudioPlayer"
+						"createVoiceAudioPlayer",
+						"BrowserVoiceHost",
+						"VoiceStream",
+						"VoiceController",
+						"authorizeVoiceSocket",
+						"bindVoiceBargeIn",
+						"useVoiceStream",
+						"VoiceStreamService"
 					],
 					"migration": {
-						"instruction": "Drain existing connections and upgrade browser and monitor clients together. See README.",
+						"instruction": "Drain old browser connections, review saved rows and upgrade monitor and stream clients together. Implement reconcileInterruption, use interruptTurn for active turns and authorize a fresh socket with the reviewed resume ID. See README.",
 						"manual": true
 					}
 				}
