@@ -1,0 +1,7 @@
+plugins { id 'com.android.library' version '8.9.2' }
+android {
+  namespace 'org.absolutejs.voice'
+  compileSdk 35
+  defaultConfig { minSdk 26 }
+}
+dependencies { implementation 'com.google.android.play:integrity:1.7.0' }

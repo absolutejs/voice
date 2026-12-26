@@ -50,6 +50,7 @@ export const useVoiceStream = <TResult = unknown,>(
     close: () => stream.close(),
     interruptTurn: stream.interruptTurn,
     awaitingTurn: stream.awaitingTurn,
+    beginCapture: stream.beginCapture,
     endTurn: () => stream.endTurn(),
     sendAudio: (audio: Uint8Array | ArrayBuffer) => stream.sendAudio(audio),
     simulateDisconnect: () => stream.simulateDisconnect(),

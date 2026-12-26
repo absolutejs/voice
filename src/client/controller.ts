@@ -1,5 +1,7 @@
 import { bindVoiceHTMX } from "./htmx";
-import { createMicrophoneCapture } from "./microphone";
+import type { CaptureLease } from "../core/captureProtocol";
+import type { MicrophoneInput } from "../core/types";
+import { managedMicrophone } from "./microphone";
 import { createVoiceStream } from "./createVoiceStream";
 import { resolveVoiceRuntimePreset } from "../core/presets";
 import type {
@@ -41,10 +43,7 @@ export const createVoiceController = <TResult = unknown>(
     ...preset.connection,
     ...options.connection,
   });
-  let capture: ReturnType<typeof createMicrophoneCapture> | null = null;
-  let captureGeneration = 0;
   let disposed = false;
-  let startRecordingPromise: Promise<void> | null = null;
   let state = createInitialState(stream);
   const subscribers = new Set<() => void>();
 
@@ -76,119 +75,152 @@ export const createVoiceController = <TResult = unknown>(
     };
 
     if (
-      (state.status === "failed" ||
-        (options.autoStopOnComplete !== false &&
-          state.status === "completed")) &&
-      state.isRecording
+      state.status === "failed" ||
+      state.status === "completed" ||
+      state.reconnect.status === "reconnecting"
     ) {
-      capture?.stop();
-      capture = null;
-      state = {
-        ...state,
-        isRecording: false,
-      };
-    }
-
-    notify();
-  };
-
-  const unsubscribeStream = stream.subscribe(sync);
-  sync();
-
-  const ensureCapture = () => {
-    if (capture) {
-      return capture;
-    }
-
-    capture = createMicrophoneCapture({
-      channelCount:
-        options.capture?.channelCount ?? preset.capture.channelCount,
-      onLevel: options.capture?.onLevel,
-      onAudio: (audio) => {
-        if (options.capture?.onAudio) {
-          options.capture.onAudio(audio, stream.sendAudio);
-
-          return;
-        }
-
-        stream.sendAudio(audio);
-      },
-      sampleRateHz:
-        options.capture?.sampleRateHz ?? preset.capture.sampleRateHz,
-      ...(options.capture?.stream ? { stream: options.capture.stream } : {}),
-    });
-
-    return capture;
-  };
-
-  const stopRecording = () => {
-    captureGeneration += 1;
-    capture?.stop();
-    capture = null;
-    state = {
-      ...state,
-      isRecording: false,
-    };
-    notify();
-  };
-
-  const startRecording = async () => {
-    if (disposed) {
-      throw new Error("Voice controller is closed.");
-    }
-    if (state.isRecording) {
+      stopRecording();
       return;
     }
-    if (startRecordingPromise) return startRecordingPromise;
-
-    const generation = ++captureGeneration;
-    const activeCapture = ensureCapture();
-    const operation = (async () => {
-      try {
-        state = {
-          ...state,
-          recordingError: null,
-        };
-        notify();
-        await activeCapture.start();
-        if (
-          disposed ||
-          generation !== captureGeneration ||
-          capture !== activeCapture
-        ) {
-          activeCapture.stop();
-
-          return;
-        }
-        state = {
-          ...state,
-          isRecording: true,
-        };
-        notify();
-      } catch (error) {
-        activeCapture.stop();
-        if (generation !== captureGeneration || capture !== activeCapture) {
-          throw error;
-        }
-        capture = null;
-        state = {
-          ...state,
-          isRecording: false,
-          recordingError:
-            error instanceof Error ? error.message : String(error),
-        };
-        notify();
-        throw error;
-      }
-    })();
-    const pending = operation.finally(() => {
-      if (startRecordingPromise === pending) startRecordingPromise = null;
-    });
-    startRecordingPromise = pending;
-
-    return startRecordingPromise;
+    notify();
   };
 
+  const captures = new Set<AbortController>();
+  let current: { lease: CaptureLease; abort: AbortController } | undefined;
+  let acquiring = false;
+  function stopRecording() {
+    for (const a of [...captures]) a.abort();
+    current = undefined;
+    state = { ...state, isRecording: false };
+    notify();
+  }
+  async function acquire(input: MicrophoneInput, switching: boolean) {
+    if (
+      disposed ||
+      acquiring ||
+      switching !== !!current ||
+      !input.registration ||
+      !input.deviceId
+    )
+      throw Error("Explicit microphone and current admission required");
+    acquiring = true;
+    const old = current,
+      abort = new AbortController();
+    captures.add(abort);
+    let mic: ReturnType<typeof managedMicrophone> | undefined;
+    let ready = false;
+    const suppliedTracks = input.stream?.getAudioTracks();
+    const releaseUnstarted = () => {
+      if (!mic && suppliedTracks?.length === 1)
+        try {
+          suppliedTracks[0]!.stop();
+        } catch {}
+    };
+    abort.signal.addEventListener(
+      "abort",
+      () => {
+        captures.delete(abort);
+        releaseUnstarted();
+        mic?.stop();
+        if (current?.abort === abort) {
+          current = undefined;
+          state = { ...state, isRecording: false };
+          notify();
+          for (const a of [...captures]) a.abort();
+        }
+      },
+      { once: true },
+    );
+    try {
+      const worklet = input.worklet ? { ...input.worklet } : undefined;
+      const { deviceId, registration, stream: supplied } = input;
+      if (suppliedTracks && suppliedTracks.length !== 1) throw Error();
+      const lease = await stream.beginCapture(
+        {
+          kind: "microphone",
+          registration,
+          deviceId,
+          ...(worklet
+            ? { worklet: worklet.sha256 + "." + worklet.processorName }
+            : {}),
+        },
+        abort.signal,
+        old?.lease.id,
+      );
+      lease.signal.addEventListener("abort", () => abort.abort(), {
+        once: true,
+      });
+      if (abort.signal.aborted || lease.signal.aborted) throw Error();
+      const started = Promise.withResolvers<void>();
+      mic = managedMicrophone({
+        deviceId,
+        stream: supplied,
+        worklet,
+        onLost: () => abort.abort(),
+        onLevel: (n) => {
+          if (ready && !abort.signal.aborted) options.capture?.onLevel?.(n);
+        },
+        onAudio: (audio) => {
+          if (abort.signal.aborted) return;
+          if (!ready) {
+            started.resolve();
+            return;
+          }
+          // A hook may forward this exact frame synchronously at most once.
+          if (options.capture?.onAudio) {
+            let allowed = true;
+            try {
+              options.capture.onAudio(audio, (value) => {
+                if (!allowed || value !== audio || abort.signal.aborted) return;
+                allowed = false;
+                lease.send(value);
+              });
+            } finally {
+              allowed = false;
+            }
+          } else lease.send(audio);
+        },
+      });
+      const stopped = new Promise<never>((_, reject) =>
+        abort.signal.addEventListener("abort", () => reject(Error()), {
+          once: true,
+        }),
+      );
+      await Promise.race([
+        Promise.all([mic.start(), started.promise]),
+        stopped,
+      ]);
+      await lease.activate();
+      if (abort.signal.aborted || lease.signal.aborted || old !== current)
+        throw Error();
+      ready = true;
+      current = { lease, abort };
+      state = { ...state, isRecording: true, recordingError: null };
+      notify();
+    } catch {
+      abort.abort();
+      state = { ...state, recordingError: "Microphone admission failed" };
+      notify();
+      throw Error("Microphone admission failed");
+    } finally {
+      acquiring = false;
+    }
+  }
+  const startRecording = (input?: MicrophoneInput) => {
+    const chosen = input ?? options.capture;
+    if (!chosen?.deviceId || !chosen.registration)
+      return Promise.reject(Error("Select a registered microphone"));
+    return acquire(
+      {
+        ...chosen,
+        registration: chosen.registration,
+        deviceId: chosen.deviceId,
+      },
+      false,
+    );
+  };
+  const unsubscribeStream = stream.subscribe(sync);
+  sync();
   const close = (reason?: string) => {
     disposed = true;
     unsubscribeStream();
@@ -207,6 +239,7 @@ export const createVoiceController = <TResult = unknown>(
     close,
     disconnect,
     startRecording,
+    switchMicrophone: (input) => acquire(input, true),
     stopRecording,
     get assistantAudio() {
       return state.assistantAudio;

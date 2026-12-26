@@ -1,3 +1,4 @@
+import { encodeFrame } from "../src/core/captureProtocol";
 import { test, expect } from "bun:test";
 import { SQL } from "bun";
 import {
@@ -80,6 +81,8 @@ async function fixture(delay = false) {
     stopped: true,
     verify: true,
     frames: 0,
+    overlap: true,
+    firstSample: 0,
     turns: 0,
     closed: 0,
     opens: 0,
@@ -87,6 +90,17 @@ async function fixture(delay = false) {
     events: new Map<string, Function>(),
   };
   const host: BrowserVoiceHost<import("bun").TransactionSQL> = {
+    capture: {
+      policy: async () => ({ platform: "browser" }),
+      consume: async (_tx, _who, op) => {
+        if (op.browserProof !== "verified") throw Error("Denied");
+        return { expiresAt: Date.now() + 90000 };
+      },
+      overlap: async () => {
+        if (!state.overlap) throw Error("Denied");
+        return { id: "mix", expiresAt: Date.now() + 10000 };
+      },
+    },
     origin,
     path: "/voice",
     ledger,
@@ -141,7 +155,10 @@ async function fixture(delay = false) {
                 return () => {};
               },
               async close() {},
-              async send() {
+              async send(audio) {
+                state.firstSample = new DataView(
+                  new Uint8Array(audio).buffer,
+                ).getInt16(0, true);
                 state.frames++;
               },
             };
@@ -226,12 +243,52 @@ async function fixture(delay = false) {
     });
     await c.receive({ type: "end_turn" });
   }
-  return { db, api, scope, host, grant, state, socket, connect, say, messages };
+  const find = (type: string) =>
+    messages
+      .filter((m) => typeof m === "string")
+      .map((m) => JSON.parse(m as string))
+      .filter((m) => m.type === type)
+      .at(-1);
+  async function admit(
+    c: Awaited<ReturnType<typeof connect>>,
+    previous: string | null = null,
+    proof = "verified",
+  ) {
+    const id = crypto.randomUUID();
+    const claim = {
+      requestId: id,
+      sessionId: "same",
+      connectionId: find("voice_state").connectionId,
+      deviceId: id,
+      registration: id,
+      kind: "microphone",
+      previous,
+    };
+    await c.receive({ ...claim, type: "capture_request", proof });
+    const g = find("capture_grant");
+    if (g?.requestId !== id) return "";
+    await c.receive({ ...claim, type: "capture_activate", grant: g.grant });
+    return g.grant as string;
+  }
+  return {
+    db,
+    api,
+    scope,
+    host,
+    grant,
+    state,
+    socket,
+    connect,
+    say,
+    messages,
+    admit,
+  };
 }
 pg(
   "one holder across replicas, same ID isolated by tenant, live revocation fences audio",
   async () => {
-    const { api, scope, db, state, socket, host, grant } = await fixture();
+    const f = await fixture();
+    const { api, scope, db, state, socket, host, grant } = f;
     try {
       await expect(
         grant("speaker", { origin: "https://other.test" }),
@@ -239,6 +296,7 @@ pg(
       const h = await grant();
       const a = api.open(h, "same", socket);
       await a.ready;
+      const aid = await f.admit(a);
       await expect(
         managedBrowserVoice(host).open(h, "same", socket).ready,
       ).rejects.toThrow();
@@ -249,11 +307,11 @@ pg(
         socket,
       );
       await b.ready;
-      await a.receive(new Uint8Array(320));
-      await b.receive(new Uint8Array(320));
+      await a.receive(encodeFrame(aid, 1, new Uint8Array(320)));
+      await b.receive(encodeFrame(await f.admit(b), 1, new Uint8Array(320)));
       expect(state.frames).toBe(2);
       state.allowed = false;
-      await a.receive(new Uint8Array(320));
+      await a.receive(encodeFrame(aid, 2, new Uint8Array(320)));
       expect(state.frames).toBe(2);
       await b.close();
       expect((await api.inspect(scope)).active).toBeUndefined();
@@ -294,7 +352,8 @@ pg("unknown turn blocks reconnect and settlement until reviewed", async () => {
 pg(
   "committed history resumes without replay, monitor scopes and state",
   async () => {
-    const { db, api, state, grant, connect, say, messages } = await fixture();
+    const { db, api, state, grant, connect, say, messages, admit } =
+      await fixture();
     try {
       const c = await connect();
       const audio: unknown[] = [],
@@ -319,7 +378,7 @@ pg(
       );
       await control.ready;
       expect(JSON.stringify(audio)).toContain("voice_state");
-      await c.receive(new Uint8Array(320));
+      await c.receive(encodeFrame(await admit(c), 1, new Uint8Array(320)));
       await say(c);
       await c.close();
       await observer.close();
@@ -383,11 +442,41 @@ pg(
       const ws = new WebSocket("ws://" + host + "/voice?sessionId=same", {
         headers,
       });
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        const base = {
+          requestId: "test",
+          sessionId: "same",
+          connectionId: m.connectionId,
+        };
+        if (m.type === "voice_state")
+          ws.send(
+            JSON.stringify({
+              ...base,
+              type: "capture_request",
+              deviceId: "mic",
+              registration: "mic",
+              kind: "microphone",
+              proof: "verified",
+              previous: null,
+            }),
+          );
+        if (m.type === "capture_grant")
+          ws.send(
+            JSON.stringify({
+              ...base,
+              type: "capture_activate",
+              grant: m.grant,
+            }),
+          );
+        if (m.type === "capture_active")
+          ws.send(encodeFrame(m.grant, 1, new Uint8Array(320)));
+      };
       await new Promise<void>((resolve, reject) => {
         ws.onopen = () => resolve();
         ws.onerror = () => reject(Error("upgrade"));
       });
-      ws.send(new Uint8Array(320));
+
       for (let i = 0; i < 100 && !state.frames; i++) await Bun.sleep(10);
       expect(state.frames).toBe(1);
       const second = new WebSocket("ws://" + host + "/voice?sessionId=same", {
@@ -440,7 +529,7 @@ pg(
         .update(JSON.stringify(["browser", scope.tenant, scope.session]))
         .digest("hex");
       await host.ledger.transaction(key, async (_, row, save) => {
-        row!.version = 2;
+        row!.version = 3;
         delete row!.history;
         save(row!);
       });
@@ -566,3 +655,41 @@ pg("stale monitor cannot end a different connection", async () => {
     await db.close();
   }
 });
+
+for (const scenario of ["raw", "replay", "gap", "unverified", "overlap", "mix"])
+  pg("managed capture " + scenario, async () => {
+    const { connect, state, db, admit } = await fixture();
+    try {
+      const c = await connect();
+      const pcm = (v: number) =>
+        new Uint8Array(new Int16Array(160).fill(v).buffer);
+      if (scenario === "raw") await c.receive(pcm(42));
+      else {
+        const a = await admit(
+          c,
+          null,
+          scenario === "unverified" ? "bad" : "verified",
+        );
+        if (scenario === "unverified") expect(a).toBe("");
+        if (scenario === "gap") await c.receive(encodeFrame(a, 2, pcm(42)));
+        if (scenario === "replay") {
+          await c.receive(encodeFrame(a, 1, pcm(42)));
+          await c.receive(encodeFrame(a, 1, pcm(42)));
+        }
+        if (scenario === "overlap" || scenario === "mix") {
+          state.overlap = scenario === "mix";
+          const b = await admit(c, a);
+          if (state.overlap) {
+            await c.receive(encodeFrame(a, 1, pcm(1200)));
+            expect(state.frames).toBe(0);
+            await c.receive(encodeFrame(b, 1, pcm(-1200)));
+            expect(state.firstSample).toBe(0);
+          } else expect(b).toBe("");
+        }
+      }
+      expect(state.frames).toBe(["mix", "replay"].includes(scenario) ? 1 : 0);
+      await c.close();
+    } finally {
+      await db.close();
+    }
+  });

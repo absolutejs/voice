@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -11,6 +11,7 @@
     "url": "https://github.com/absolutejs/voice/issues"
   },
   "files": [
+    "native",
     "CHANGELOG.md",
     "README.md",
     "changelog.json",
@@ -21,7 +22,7 @@
   "license": "BUSL-1.1",
   "author": "Alex Kahn",
   "scripts": {
-    "build": "rm -rf dist && bun build ./src/index.ts ./src/spend.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts ./src/health/index.ts --outdir dist --root ./src --target bun --external '@absolutejs/billing/*' --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/health --external '@absolutejs/health/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/spend.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts ./src/health/index.ts --outdir dist --root ./src --target bun --external node-app-attest --external '@absolutejs/billing/*' --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/health --external '@absolutejs/health/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
     "config": "absolute config",
     "format": "absolute prettier --write",
     "knip": "knip",
@@ -166,6 +167,7 @@
     "@absolutejs/manifest": "^0.10.0",
     "@absolutejs/media": "0.0.1-beta.30",
     "@absolutejs/reliability": "0.2.3",
+    "node-app-attest": "2.2.0",
     "typebox": "^1.4.8"
   },
   "devDependencies": {
@@ -180,6 +182,7 @@
     "@types/bun": "1.3.14",
     "@types/react": "19.2.0",
     "@typescript-eslint/parser": "^8.57.2",
+    "cbor2": "2.4.2",
     "drizzle-orm": "1.0.0-rc.6",
     "elysia": "2.0.0-rc.0",
     "eslint": "^10.1.0",

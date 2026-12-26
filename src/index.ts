@@ -3256,3 +3256,13 @@ export {
   syntheticHandoffNotifications,
   type HandoffRegistration,
 } from "./core/handoffNotifications";
+
+export { enrollVoiceAppAttest } from "./core/captureProof";
+export type { CaptureAuthority, CapturePolicy } from "./core/captureProof";
+export type {
+  CaptureClaim,
+  CaptureGrant,
+  CaptureProof,
+  CaptureSource,
+  CaptureLease,
+} from "./core/captureProtocol";

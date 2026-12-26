@@ -95,146 +95,220 @@ const downsampleBuffer = (
   return output;
 };
 
-export const createMicrophoneCapture = (
-  options: MicrophoneCaptureOptions,
-): MicrophoneCapture => {
-  let audioContext: AudioContext | null = null;
-  let sourceNode: MediaStreamAudioSourceNode | null = null;
-  let processorNode: ScriptProcessorNode | null = null;
-  let mediaStream: MediaStream | null = null;
-  let lifecycleGeneration = 0;
-  let startPromise: Promise<void> | null = null;
+export function createMicrophoneCapture(
+  options: MicrophoneCaptureOptions & { synthetic: true },
+): MicrophoneCapture {
+  if (options.synthetic !== true) throw Error("Managed microphone required");
+  return managedMicrophone(options);
+}
 
-  const release = (resources: {
-    audioContext: AudioContext | null;
-    mediaStream: MediaStream | null;
-    processorNode: ScriptProcessorNode | null;
-    sourceNode: MediaStreamAudioSourceNode | null;
-  }) => {
-    resources.processorNode?.disconnect();
-    resources.sourceNode?.disconnect();
-    resources.mediaStream?.getTracks().forEach((track) => track.stop());
-    void resources.audioContext?.close();
+export function managedMicrophone(
+  options: MicrophoneCaptureOptions & {
+    deviceId?: string;
+    onLost?: () => void;
+    worklet?: { processorName: string; path: string; sha256: string };
+  },
+): MicrophoneCapture {
+  let pending: Promise<void> | undefined,
+    closed = false,
+    started = false;
+  let context: AudioContext | undefined,
+    track: MediaStreamTrack | undefined,
+    stream: MediaStream | undefined;
+  const nodes: AudioNode[] = [];
+  const lifetime = new AbortController();
+  const safe = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch {}
   };
-
-  const start = () => {
-    if (mediaStream) return Promise.resolve();
-    if (startPromise) return startPromise;
-    const generation = ++lifecycleGeneration;
-    const operation = async () => {
-      if (
-        !options.stream &&
-        (typeof navigator === "undefined" ||
-          !navigator.mediaDevices?.getUserMedia)
-      ) {
-        throw new Error(
-          "Browser microphone capture requires navigator.mediaDevices.getUserMedia.",
-        );
-      }
-
-      const AudioContextCtor =
-        (typeof window !== "undefined"
-          ? ((window as WindowWithWebkitAudioContext).AudioContext ??
-            (window as WindowWithWebkitAudioContext).webkitAudioContext)
-          : undefined) ?? AudioContext;
-
-      if (!AudioContextCtor) {
-        throw new Error(
-          "Browser microphone capture requires AudioContext support.",
-        );
-      }
-
-      // Reuse a host-provided stream (permission requested up front) when given,
-      // so we never release-and-reacquire the mic — that second getUserMedia + the
-      // pre-acquired track's stop can suspend playback and cut the greeting.
-      let pendingAudioContext: AudioContext | null = null;
-      let pendingMediaStream: MediaStream | null = null;
-      let pendingProcessorNode: ScriptProcessorNode | null = null;
-      let pendingSourceNode: MediaStreamAudioSourceNode | null = null;
-      try {
-        pendingMediaStream =
-          options.stream ??
-          (await navigator.mediaDevices.getUserMedia({
-            audio: {
-              autoGainControl: true,
-              channelCount: options.channelCount ?? 1,
-              echoCancellation: true,
-              noiseSuppression: true,
-            },
-          }));
-        if (generation !== lifecycleGeneration) {
-          throw new Error("Microphone capture stopped during startup.");
-        }
-        pendingAudioContext = new AudioContextCtor();
-        // iOS Safari (and some Chromium autoplay policies) create the AudioContext
-        // in a "suspended" state. While suspended, the ScriptProcessor's
-        // onaudioprocess never fires, so NO microphone audio is captured and the
-        // assistant hears silence. start() runs inside the user gesture that began
-        // capture, so resuming here unlocks it. Without this, voice intake is
-        // effectively broken on iOS.
-        if (pendingAudioContext.state === "suspended") {
-          await pendingAudioContext.resume();
-        }
-        if (generation !== lifecycleGeneration) {
-          throw new Error("Microphone capture stopped during startup.");
-        }
-        pendingSourceNode =
-          pendingAudioContext.createMediaStreamSource(pendingMediaStream);
-        pendingProcessorNode = pendingAudioContext.createScriptProcessor(
-          4096,
-          1,
-          1,
-        );
-
-        pendingProcessorNode.onaudioprocess = (event) => {
-          const channel = event.inputBuffer.getChannelData(0);
-          const downsampled = downsampleBuffer(
-            channel,
-            pendingAudioContext?.sampleRate ?? 48_000,
-            options.sampleRateHz ?? 16_000,
-          );
-          const pcm = floatTo16BitPCM(downsampled);
-          options.onLevel?.(getPcmLevel(pcm));
-          options.onAudio(pcm);
-        };
-
-        pendingSourceNode.connect(pendingProcessorNode);
-        pendingProcessorNode.connect(pendingAudioContext.destination);
-        if (generation !== lifecycleGeneration) {
-          throw new Error("Microphone capture stopped during startup.");
-        }
-        audioContext = pendingAudioContext;
-        mediaStream = pendingMediaStream;
-        processorNode = pendingProcessorNode;
-        sourceNode = pendingSourceNode;
-      } catch (error) {
-        release({
-          audioContext: pendingAudioContext,
-          mediaStream: pendingMediaStream,
-          processorNode: pendingProcessorNode,
-          sourceNode: pendingSourceNode,
+  function stop() {
+    if (closed) return;
+    closed = true;
+    lifetime.abort();
+    for (const node of nodes) {
+      if ("onaudioprocess" in node)
+        safe(() => {
+          (node as ScriptProcessorNode).onaudioprocess = null;
         });
-        throw error;
-      }
+      if ("port" in node) safe(() => (node as AudioWorkletNode).port.close());
+      safe(() => node.disconnect());
+    }
+    safe(() => track?.stop());
+    safe(() => context?.close().catch(() => {}));
+    safe(() => options.onLevel?.(0));
+  }
+  const lost = () => {
+    if (!closed) {
+      stop();
+      options.onLost?.();
+    }
+  };
+  const assert = () => {
+    if (closed) throw Error("Microphone capture stopped during startup.");
+  };
+  async function open() {
+    const managed = !!options.deviceId;
+    const intended = options.deviceId;
+    let permission: PermissionStatus | undefined;
+    const valid = () =>
+      !closed &&
+      (!managed ||
+        (permission?.state === "granted" &&
+          track?.readyState === "live" &&
+          !track.muted &&
+          track.enabled &&
+          track.getSettings().deviceId === intended &&
+          stream?.getAudioTracks().length === 1 &&
+          stream.getAudioTracks()[0] === track));
+    const watch = (target: EventTarget, name: string, fn: () => void = lost) =>
+      target.addEventListener(name, fn, { signal: lifetime.signal });
+    const verify = () => {
+      assert();
+      if (!valid()) throw Error("Microphone no longer available");
     };
-    const pending = operation().finally(() => {
-      if (startPromise === pending) startPromise = null;
-    });
-    startPromise = pending;
-
-    return pending;
+    try {
+      if (managed) {
+        watch(navigator.mediaDevices, "devicechange");
+        watch(window, "pagehide");
+      }
+      const input =
+        options.stream ??
+        (await navigator.mediaDevices.getUserMedia({
+          audio: {
+            autoGainControl: true,
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            ...(intended ? { deviceId: { exact: intended } } : {}),
+          },
+        }));
+      const tracks = input.getAudioTracks?.() ?? input.getTracks();
+      if (tracks.length !== 1 || closed) {
+        if (!options.stream || tracks.length === 1)
+          for (const t of tracks) safe(() => t.stop());
+        assert();
+        throw Error("Expected one microphone");
+      }
+      stream = input;
+      track = tracks[0]!;
+      if (managed) {
+        watch(track, "ended");
+        watch(track, "mute");
+        watch(input, "addtrack");
+        watch(input, "removetrack");
+        permission = await navigator.permissions.query({
+          name: "microphone" as PermissionName,
+        });
+        watch(permission, "change", () => {
+          if (permission?.state !== "granted") lost();
+        });
+      }
+      verify();
+      const C =
+        window.AudioContext ??
+        (window as WindowWithWebkitAudioContext).webkitAudioContext!;
+      const ctx = (context = new C());
+      if (ctx.state === "suspended") await ctx.resume();
+      verify();
+      if (managed && ctx.state !== "running") throw Error("Audio unavailable");
+      if (managed)
+        watch(ctx, "statechange", () => {
+          if (ctx.state !== "running") lost();
+        });
+      let source: AudioNode = ctx.createMediaStreamSource(input);
+      nodes.push(source);
+      if (options.worklet) {
+        const w = options.worklet,
+          url = new URL(w.path, location.origin);
+        if (
+          url.protocol !== "https:" ||
+          url.origin !== location.origin ||
+          url.username ||
+          url.password ||
+          !/^[a-f0-9]{64}$/.test(w.sha256)
+        )
+          throw Error();
+        const res = await fetch(url, {
+          mode: "same-origin",
+          credentials: "omit",
+          redirect: "error",
+          signal: lifetime.signal,
+        });
+        if (!res.ok || !res.body) throw Error();
+        const reader = res.body.getReader(),
+          chunks: BlobPart[] = [];
+        let size = 0;
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.length;
+            if (size > 1048576) throw Error();
+            chunks.push(new Uint8Array(value));
+          }
+        } finally {
+          await reader.cancel();
+        }
+        const blob = new Blob(chunks, { type: "text/javascript" });
+        const hash = Array.from(
+          new Uint8Array(
+            await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()),
+          ),
+          (b) => b.toString(16).padStart(2, "0"),
+        ).join("");
+        verify();
+        if (hash !== w.sha256) throw Error();
+        const script = URL.createObjectURL(blob);
+        try {
+          await ctx.audioWorklet.addModule(script);
+        } finally {
+          URL.revokeObjectURL(script);
+        }
+        verify();
+        const worklet = new AudioWorkletNode(ctx, w.processorName);
+        nodes.push(worklet);
+        watch(worklet, "processorerror");
+        source.connect(worklet);
+        source = worklet;
+      }
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      nodes.push(processor);
+      processor.onaudioprocess = (event) => {
+        try {
+          verify();
+          const pcm = floatTo16BitPCM(
+            downsampleBuffer(
+              event.inputBuffer.getChannelData(0),
+              ctx.sampleRate,
+              options.sampleRateHz ?? 16000,
+            ),
+          );
+          options.onLevel?.(getPcmLevel(pcm));
+          verify();
+          options.onAudio(pcm);
+        } catch {
+          lost();
+        }
+      };
+      source.connect(processor);
+      processor.connect(ctx.destination);
+      verify();
+      started = true;
+    } catch (e) {
+      stop();
+      throw managed ? Error("Microphone unavailable") : e;
+    }
+  }
+  return {
+    stop,
+    start() {
+      if (closed)
+        return Promise.reject(
+          Error("Microphone capture stopped during startup."),
+        );
+      if (started) return Promise.resolve();
+      return (pending ??= open());
+    },
   };
-
-  const stop = () => {
-    lifecycleGeneration += 1;
-    release({ audioContext, mediaStream, processorNode, sourceNode });
-    options.onLevel?.(0);
-
-    audioContext = null;
-    mediaStream = null;
-    processorNode = null;
-    sourceNode = null;
-  };
-
-  return { start, stop };
-};
+}

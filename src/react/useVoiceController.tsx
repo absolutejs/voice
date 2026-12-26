@@ -53,7 +53,8 @@ export const useVoiceController = <TResult = unknown,>(
     endTurn: () => controller.endTurn(),
     sendAudio: (audio: Uint8Array | ArrayBuffer) => controller.sendAudio(audio),
     simulateDisconnect: () => controller.simulateDisconnect(),
-    startRecording: () => controller.startRecording(),
+    startRecording: controller.startRecording,
+    switchMicrophone: controller.switchMicrophone,
     stopRecording: () => controller.stopRecording(),
     toggleRecording: () => controller.toggleRecording(),
   };

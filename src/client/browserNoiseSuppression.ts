@@ -1,4 +1,5 @@
 export type BrowserNoiseSuppressorOptions = {
+  synthetic: true;
   /** Existing AudioContext to reuse. If omitted, a fresh one is created at 48kHz. */
   audioContext?: AudioContext;
   /** Optional message sent to the worklet via port.postMessage on init. */
@@ -33,6 +34,7 @@ export const applyBrowserNoiseSuppression = async (
       "applyBrowserNoiseSuppression requires a browser environment with AudioContext",
     );
   }
+  if (options.synthetic !== true) throw Error("Use a managed worklet");
   const ownsContext = !options.audioContext;
   const audioContext =
     options.audioContext ?? new AudioContext({ sampleRate: 48_000 });
@@ -43,7 +45,12 @@ export const applyBrowserNoiseSuppression = async (
       // resume() can reject when called outside a user gesture; surface failure later
     }
   }
-  await audioContext.audioWorklet.addModule(options.workletUrl);
+  try {
+    await audioContext.audioWorklet.addModule(options.workletUrl);
+  } catch (e) {
+    if (ownsContext) await audioContext.close();
+    throw e;
+  }
   const source = audioContext.createMediaStreamSource(options.stream);
   const node = new AudioWorkletNode(
     audioContext,
@@ -70,6 +77,8 @@ export const applyBrowserNoiseSuppression = async (
       try {
         destination.disconnect();
       } catch {}
+      for (const t of destination.stream.getTracks()) t.stop();
+      node.port.close();
       if (ownsContext) {
         await audioContext.close();
       }

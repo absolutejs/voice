@@ -1,3 +1,4 @@
+import type { BeginCapture, CaptureProof } from "./captureProtocol";
 import type {
   MediaWebRTCStatsCollector,
   MediaWebRTCStatsReport,
@@ -1990,6 +1991,7 @@ export type VoiceServerMessage<TResult = unknown> =
   | VoiceServerConnectionMessage;
 
 export type VoiceConnectionOptions = {
+  proveCapture?: CaptureProof;
   synthetic?: true;
   authorizeSocket?: (input: {
     path: string;
@@ -2061,7 +2063,13 @@ export type VoiceBrowserMediaReporterOptions = Omit<
   peerConnection?: MediaWebRTCStatsCollector;
 };
 
-export type VoiceCaptureOptions = {
+export type MicrophoneInput = {
+  registration: string;
+  deviceId: string;
+  stream?: MediaStream;
+  worklet?: { path: string; processorName: string; sha256: string };
+};
+export type VoiceCaptureOptions = Partial<MicrophoneInput> & {
   channelCount?: 1 | 2;
   onAudio?: (
     audio: Uint8Array | ArrayBuffer,
@@ -2075,7 +2083,7 @@ export type VoiceCaptureOptions = {
    * connecting, so the prompt can't interrupt the assistant's greeting) can hand
    * the SAME stream in rather than release-and-reacquire (a second getUserMedia
    * + a track stop can trigger an audio-device change that suspends playback and
-   * cuts the greeting). Capture owns it after handoff and stops it on close.
+   * cuts the greeting). Capture takes ownership of its single audio track at startRecording. Other tracks remain host-owned.
    */
   stream?: MediaStream;
 };
@@ -2257,6 +2265,7 @@ export type VoiceStreamState<TResult = unknown> = {
 };
 
 export type VoiceStream<TResult = unknown> = {
+  beginCapture: BeginCapture;
   call: VoiceCallLifecycleState | null;
   paused: boolean;
   pauseExpiresAt?: number;
@@ -2409,7 +2418,8 @@ export type VoiceController<TResult = unknown> = {
   sessionId: string | null;
   sessionMetadata: Record<string, unknown> | null;
   scenarioId: string | null;
-  startRecording: () => Promise<void>;
+  startRecording: (input?: MicrophoneInput) => Promise<void>;
+  switchMicrophone: (input: MicrophoneInput) => Promise<void>;
   status: VoiceSessionStatus | "idle";
   stopRecording: () => void;
   subscribe: (subscriber: () => void) => () => void;

@@ -713,6 +713,7 @@ test("partial microphone startup failure releases the supplied stream and contex
   });
 
   const capture = createMicrophoneCapture({
+    synthetic: true,
     onAudio: () => {},
     stream,
   });
@@ -736,7 +737,10 @@ test("stopping while microphone permission is pending releases the eventual stre
     },
     window: { AudioContext: class {} },
   });
-  const capture = createMicrophoneCapture({ onAudio: () => {} });
+  const capture = createMicrophoneCapture({
+    synthetic: true,
+    onAudio: () => {},
+  });
   const starting = capture.start();
   capture.stop();
   permission.resolve(stream);
