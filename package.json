@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -134,7 +134,7 @@
     }
   },
   "peerDependencies": {
-    "@absolutejs/ai": ">=0.13.0 <0.14.0",
+    "@absolutejs/ai": ">=0.16.0 <0.17.0",
     "@absolutejs/health": ">=0.6.0 <0.8.0",
     "@angular/core": ">=21 <23",
     "drizzle-orm": ">=1.0.0-rc.6 <2",
@@ -163,7 +163,7 @@
     }
   },
   "dependencies": {
-    "@absolutejs/billing": "0.27.0",
+    "@absolutejs/billing": "^0.28.0",
     "@absolutejs/manifest": "^0.10.0",
     "@absolutejs/media": "0.0.1-beta.30",
     "@absolutejs/reliability": "0.2.3",
@@ -172,7 +172,7 @@
   },
   "devDependencies": {
     "@absolutejs/absolute": "0.20.0-beta.492",
-    "@absolutejs/ai": "0.13.0",
+    "@absolutejs/ai": "0.16.0",
     "@absolutejs/changelog": "^0.10.0",
     "@absolutejs/health": "0.7.0",
     "@angular/core": "22.0.8",

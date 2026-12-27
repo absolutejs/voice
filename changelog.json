@@ -5,7 +5,21 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "Require AI 0.16 and accept any Billing 0.28 release, so an app and its AI packages share one copy"
+				}
+			],
+			"date": "2026-12-27",
+			"version": "0.17.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Drain connections, adopt version 4 rows offline, bind verified capture proofs, and replace raw audio with ordered grants. See README.",
+						"manual": true
+					},
 					"summary": "Require managed capture grants, ordered audio and explicit restart after device loss.",
 					"symbols": [
 						"managedBrowserVoice",
@@ -25,11 +39,7 @@
 						"useVoiceStream",
 						"VoiceControllerService",
 						"createVoiceConnection"
-					],
-					"migration": {
-						"instruction": "Drain connections, adopt version 4 rows offline, bind verified capture proofs, and replace raw audio with ordered grants. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -39,6 +49,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Drain old browser connections, review saved rows and upgrade monitor and stream clients together. Implement reconcileInterruption, use interruptTurn for active turns and authorize a fresh socket with the reviewed resume ID. See README.",
+						"manual": true
+					},
 					"summary": "Require exact interruption commands and fence late playback and pending turns.",
 					"symbols": [
 						"managedBrowserVoice",
@@ -52,11 +66,7 @@
 						"bindVoiceBargeIn",
 						"useVoiceStream",
 						"VoiceStreamService"
-					],
-					"migration": {
-						"instruction": "Drain old browser connections, review saved rows and upgrade monitor and stream clients together. Implement reconcileInterruption, use interruptTurn for active turns and authorize a fresh socket with the reviewed resume ID. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -66,6 +76,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Use managedVoiceHandoffs and review legacy inventory offline. See README.",
+						"manual": true
+					},
 					"summary": "Require authorized call control and independently verified handoffs.",
 					"symbols": [
 						"createVoiceWebhookHandoffAdapter",
@@ -81,11 +95,7 @@
 						"applyVoiceTelephonyOutcome",
 						"createVoiceMonitorSession",
 						"managedBrowserVoice"
-					],
-					"migration": {
-						"instruction": "Use managedVoiceHandoffs and review legacy inventory offline. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -95,6 +105,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Use managedVoiceWorkflows and review legacy inventory offline. See README.",
+						"manual": true
+					},
 					"summary": "Require transactional post-call operations and verified delivery.",
 					"symbols": [
 						"deliverVoiceIntegrationEvent",
@@ -130,11 +144,7 @@
 						"createVoiceOperationsRecordRoutes",
 						"createVoiceLiveOpsController",
 						"createVoicePostCallSurvey"
-					],
-					"migration": {
-						"instruction": "Use managedVoiceWorkflows and review legacy inventory offline. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -144,6 +154,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Use managedVoiceDiagnostics and review legacy inventory offline. See README.",
+						"manual": true
+					},
 					"summary": "Require scoped diagnostic exports, protected storage and reviewed retention.",
 					"symbols": [
 						"createVoiceAuditTrailRoutes",
@@ -215,11 +229,7 @@
 						"VoiceTracePruneOptions",
 						"VoiceTraceSinkDeliveryWorkerLoopOptions",
 						"VoicePluginConfig"
-					],
-					"migration": {
-						"instruction": "Use managedVoiceDiagnostics and review legacy inventory offline. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -229,6 +239,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Review legacy records offline and configure managedVoiceMemory. See README.",
+						"manual": true
+					},
 					"summary": "Require protected caller memory, verified history and scoped retrieval.",
 					"symbols": [
 						"createVoiceAgent",
@@ -247,11 +261,7 @@
 						"VoiceAssistantMemoryOptions",
 						"VoiceAgentOptions",
 						"createVoiceDrizzleAssistantMemoryStore"
-					],
-					"migration": {
-						"instruction": "Review legacy records offline and configure managedVoiceMemory. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -261,6 +271,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Quarantine legacy audio keys and retain replay fences under review. Use managedVoiceRouting for live routes. See README.",
+						"manual": true
+					},
 					"summary": "Require durable routing claims, protected verified speech playback and bounded model gateways.",
 					"symbols": [
 						"createVoiceProviderRouter",
@@ -272,11 +286,7 @@
 						"createVoiceSTTProviderRouter",
 						"createCachedTTS",
 						"createAIVoiceModel"
-					],
-					"migration": {
-						"instruction": "Quarantine legacy audio keys and retain replay fences under review. Use managedVoiceRouting for live routes. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -286,15 +296,15 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Drain legacy work, fence historical grants and bind each first-party factory with managedVoiceProviders. See README.",
+						"manual": true
+					},
 					"summary": "Require single-use provider grants, live authorization, bounded transport and independent settlement.",
 					"symbols": [
 						"managedVoiceProviders",
 						"voiceProviderAdapter"
-					],
-					"migration": {
-						"instruction": "Drain legacy work, fence historical grants and bind each first-party factory with managedVoiceProviders. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -304,6 +314,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Drain browser workers and adopt reviewed sessions. Supply managedBrowserVoice and a fresh authorizeSocket hook. See README.",
+						"manual": true
+					},
 					"summary": "Require managed browser sessions, single-use grants, protected turn receipts and whole-session cost controls.",
 					"symbols": [
 						"voice",
@@ -320,11 +334,7 @@
 						"createVoiceWriteBehindStore",
 						"createVoiceDrizzleRuntimeStorage",
 						"createVoiceDrizzleSessionStore"
-					],
-					"migration": {
-						"instruction": "Drain browser workers and adopt reviewed sessions. Supply managedBrowserVoice and a fresh authorizeSocket hook. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -334,6 +344,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Drain all old calls, review cutoverInventory and activate that exact digest. Supply operations to managedVoiceInbound. See README.",
+						"manual": true
+					},
 					"summary": "Require a whole-call spending contract before answer, authenticated carrier admission and independently verified settlement.",
 					"symbols": [
 						"InboundVoiceHost",
@@ -350,11 +364,7 @@
 						"createTwilioMediaStreamBridge",
 						"createTelnyxMediaStreamBridge",
 						"createPlivoMediaStreamBridge"
-					],
-					"migration": {
-						"instruction": "Drain all old calls, review cutoverInventory and activate that exact digest. Supply operations to managedVoiceInbound. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -364,6 +374,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Stop legacy handlers and review replay fences offline. Pass managedVoiceInbound as inbound. See README.",
+						"manual": true
+					},
 					"summary": "Require verified callback claims, single-use media grants and supervised carrier reconciliation.",
 					"symbols": [
 						"TwilioMediaStreamBridgeOptions",
@@ -378,11 +392,7 @@
 						"createTwilioMediaStreamBridge",
 						"createTelnyxMediaStreamBridge",
 						"createPlivoMediaStreamBridge"
-					],
-					"migration": {
-						"instruction": "Stop legacy handlers and review replay fences offline. Pass managedVoiceInbound as inbound. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -392,17 +402,17 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Stop 0.4 writers and review upgradeInventory before upgrade. Reissue policy and grants. Configure signed callbacks, statement verification and supervised sweeps. See README.",
+						"manual": true
+					},
 					"summary": "Require a protected campaign authority, supervised reconciliation and authenticated carrier evidence.",
 					"symbols": [
 						"managedVoiceCampaigns",
 						"voiceCarrierGateway",
 						"CampaignHost",
 						"CampaignLedger"
-					],
-					"migration": {
-						"instruction": "Stop 0.4 writers and review upgradeInventory before upgrade. Reissue policy and grants. Configure signed callbacks, statement verification and supervised sweeps. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -412,6 +422,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Stop old workers and review the offline inventory. Adopt replay fences and use managedVoiceCampaigns with fresh enrollment. See README.",
+						"manual": true
+					},
 					"summary": "Require managed outbound campaigns with protected PostgreSQL claims, live consent, verified carrier settlement and durable Billing. Reserve legacy dialers for synthetic fixtures.",
 					"symbols": [
 						"createVoiceCampaign",
@@ -423,11 +437,7 @@
 						"VoiceTwilioCampaignDialerOptions",
 						"VoiceTelnyxCampaignDialerOptions",
 						"VoicePlivoCampaignDialerOptions"
-					],
-					"migration": {
-						"instruction": "Stop old workers and review the offline inventory. Adopt replay fences and use managedVoiceCampaigns with fresh enrollment. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
@@ -437,6 +447,10 @@
 			"changes": [
 				{
 					"kind": "breaking",
+					"migration": {
+						"instruction": "Stop legacy writers. Use managed recording grants, reviewed offline adoption and independently verified masks. See README.",
+						"manual": true
+					},
 					"summary": "Protect recording capture, retention and reviewed exports with live consent and PostgreSQL.",
 					"symbols": [
 						"createVoiceSession",
@@ -450,11 +464,7 @@
 						"createVoiceS3RecordingStore",
 						"redactVoiceRecording",
 						"deriveVoiceRecordingRedactionRanges"
-					],
-					"migration": {
-						"instruction": "Stop legacy writers. Use managed recording grants, reviewed offline adoption and independently verified masks. See README.",
-						"manual": true
-					}
+					]
 				}
 			],
 			"date": "2026-12-25",
