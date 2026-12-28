@@ -1,3 +1,8 @@
+import {
+  ensureVoicePostgresSchema,
+  voicePostgresSchemaOf,
+  voicePostgresTableOf,
+} from "./postgresSchema";
 import { withVoiceIntegrationEventId, withVoiceOpsTaskId } from "./ops";
 import { createVoiceSessionRecord, toVoiceSessionSummary } from "./store";
 import { withVoiceCallReviewId } from "../testing/review";
@@ -52,7 +57,7 @@ export type VoicePostgresClient = {
 
 export type VoicePostgresStoreOptions = {
   connectionString?: string;
-  schemaName?: string;
+  schemaName?: string | null;
   sql?: VoicePostgresClient;
   tableName?: string;
   tablePrefix?: string;
@@ -109,15 +114,16 @@ const resolveQualifiedTableName = (input: {
     "schemaName" | "tableName" | "tablePrefix"
   >;
 }) => {
-  const schema = normalizeIdentifierSegment(
-    input.options.schemaName ?? "public",
+  const schema = voicePostgresSchemaOf(
+    input.options.schemaName,
+    normalizeIdentifierSegment,
   );
   const table = resolveStoreTableName({
     fallback: input.fallback,
     options: input.options,
   });
 
-  return `${quoteIdentifier(schema)}.${quoteIdentifier(table)}`;
+  return voicePostgresTableOf(schema, table);
 };
 
 const createVoicePostgresClient = async (
@@ -139,20 +145,23 @@ const createVoicePostgresClient = async (
   };
 };
 
+/** Bun's client encodes a string sent as jsonb once more, so records saved
+ *  before 0.17.1 come back as text. */
+const payloadOf = <T>(row: { payload: T | string }) =>
+  typeof row.payload === "string"
+    ? (JSON.parse(row.payload) as T)
+    : row.payload;
+
 const createPostgresRecordStore = <T>(input: {
   decorate: (id: string, value: T) => T;
   getSortAt: (value: T) => number;
   qualifiedTableName: string;
+  schema: string | null;
   sql: Promise<VoicePostgresClient>;
 }) => {
-  const schemaMatch = input.qualifiedTableName.match(/^"([^"]+)"\./);
   const ensureTable = async () => {
     const client = await input.sql;
-    if (schemaMatch?.[1]) {
-      await client.unsafe(
-        `CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schemaMatch[1])}`,
-      );
-    }
+    await ensureVoicePostgresSchema(client, input.schema);
     await client.unsafe(
       `CREATE TABLE IF NOT EXISTS ${input.qualifiedTableName} (
 				id TEXT PRIMARY KEY,
@@ -167,22 +176,22 @@ const createPostgresRecordStore = <T>(input: {
   const get = async (id: string) => {
     await initialized;
     const client = await input.sql;
-    const rows = await client.unsafe<{ payload: T }>(
+    const rows = await client.unsafe<{ payload: T | string }>(
       `SELECT payload FROM ${input.qualifiedTableName} WHERE id = $1 LIMIT 1`,
       [id],
     );
 
-    return rows[0]?.payload;
+    return rows[0] ? payloadOf(rows[0]) : undefined;
   };
 
   const list = async () => {
     await initialized;
     const client = await input.sql;
-    const rows = await client.unsafe<{ payload: T }>(
+    const rows = await client.unsafe<{ payload: T | string }>(
       `SELECT payload FROM ${input.qualifiedTableName} ORDER BY sort_at DESC, id DESC`,
     );
 
-    return rows.map((row) => row.payload);
+    return rows.map((row) => payloadOf(row));
   };
 
   const set = async (id: string, value: T) => {
@@ -191,7 +200,7 @@ const createPostgresRecordStore = <T>(input: {
     const decorated = input.decorate(id, value);
     await client.unsafe(
       `INSERT INTO ${input.qualifiedTableName} (id, sort_at, payload)
-			 VALUES ($1, $2, $3::jsonb)
+			 VALUES ($1, $2, $3::text::jsonb)
 			 ON CONFLICT (id) DO UPDATE SET sort_at = EXCLUDED.sort_at, payload = EXCLUDED.payload`,
       [id, input.getSortAt(decorated), JSON.stringify(decorated)],
     );
@@ -223,6 +232,10 @@ const createPostgresSessionStoreWithClient = <
   const store = createPostgresRecordStore<TSession>({
     decorate: (_id, value) => value,
     getSortAt: (value) => value.lastActivityAt ?? value.createdAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "sessions",
       options,
@@ -269,6 +282,10 @@ const createPostgresReviewStoreWithClient = <
     decorate: (id, value) =>
       withVoiceCallReviewId(id, value as TArtifact & VoiceCallReviewArtifact),
     getSortAt: (value) => value.generatedAt ?? 0,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "reviews",
       options,
@@ -286,6 +303,10 @@ const createPostgresTaskStoreWithClient = <
     decorate: (id, value) =>
       withVoiceOpsTaskId(id, value as TTask & Omit<VoiceOpsTask, "id">),
     getSortAt: (value) => value.createdAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "tasks",
       options,
@@ -306,6 +327,10 @@ const createPostgresEventStoreWithClient = <
         value as TEvent & Omit<VoiceIntegrationEvent, "id">,
       ),
     getSortAt: (value) => value.createdAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "events",
       options,
@@ -325,6 +350,10 @@ const createPostgresExternalObjectMapStoreWithClient = <
       id,
     }),
     getSortAt: (value) => value.updatedAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "external_objects",
       options,
@@ -357,6 +386,10 @@ const createPostgresTraceEventStoreWithClient = <
   const store = createPostgresRecordStore<TEvent>({
     decorate: (_id, value) => value,
     getSortAt: (value) => value.at,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "traces",
       options,
@@ -391,6 +424,10 @@ const createPostgresTraceSinkDeliveryStoreWithClient = <
       id,
     }),
     getSortAt: (value) => value.createdAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "trace_deliveries",
       options,
@@ -407,6 +444,10 @@ const createPostgresAuditEventStoreWithClient = <
   const store = createPostgresRecordStore<TEvent>({
     decorate: (_id, value) => value,
     getSortAt: (value) => value.at,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "audit",
       options,
@@ -440,6 +481,10 @@ const createPostgresAuditSinkDeliveryStoreWithClient = <
       id,
     }),
     getSortAt: (value) => value.createdAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "audit_deliveries",
       options,
@@ -456,6 +501,10 @@ const createPostgresTelephonyWebhookIdempotencyStoreWithClient = <
   createPostgresRecordStore<StoredVoiceTelephonyWebhookDecision<TResult>>({
     decorate: (_id, value) => value,
     getSortAt: (value) => value.updatedAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "telephony_webhook_idempotency",
       options,
@@ -470,6 +519,10 @@ const createPostgresCampaignStoreWithClient = (
   createPostgresRecordStore<VoiceCampaignRecord>({
     decorate: (_id, value) => value,
     getSortAt: (value) => value.campaign.createdAt,
+    schema: voicePostgresSchemaOf(
+      options.schemaName,
+      normalizeIdentifierSegment,
+    ),
     qualifiedTableName: resolveQualifiedTableName({
       fallback: "campaigns",
       options,

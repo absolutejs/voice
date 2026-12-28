@@ -47,7 +47,7 @@ export type VoiceTelephonyWebhookSecurityStorePreset =
   | {
       connectionString?: string;
       kind: "postgres";
-      schemaName?: string;
+      schemaName?: string | null;
       sql?: VoicePostgresClient;
       tablePrefix?: string;
     }

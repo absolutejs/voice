@@ -1,3 +1,8 @@
+import {
+  ensureVoicePostgresSchema,
+  voicePostgresSchemaOf,
+  voicePostgresTableOf,
+} from "./postgresSchema";
 import { assertVoiceEvidence } from "../internal/evidence";
 import { Elysia } from "elysia";
 import type { S3Client, S3Options } from "bun";
@@ -628,7 +633,7 @@ export type VoiceObservabilityExportDeliveryDestination =
       id?: string;
       kind: "postgres";
       label?: string;
-      schemaName?: string;
+      schemaName?: string | null;
       sql?: VoicePostgresClient;
       tableName?: string;
     }
@@ -838,7 +843,7 @@ export type VoiceObservabilityExportReplaySource =
       connectionString?: string;
       kind: "postgres";
       runId: string;
-      schemaName?: string;
+      schemaName?: string | null;
       sql?: VoicePostgresClient;
       tableName?: string;
     };
@@ -1577,11 +1582,12 @@ export const loadVoiceObservabilityExportReplaySource = async (
       "Postgres observability export replay requires source.sql or source.connectionString.",
     );
   }
-  const schema = normalizeObservabilityIdentifier(
-    source.schemaName ?? "public",
+  const schema = voicePostgresSchemaOf(
+    source.schemaName,
+    normalizeObservabilityIdentifier,
   );
   const table = normalizeObservabilityIdentifier(source.tableName);
-  const qualifiedTable = `${quoteObservabilityIdentifier(schema)}.${quoteObservabilityIdentifier(table)}`;
+  const qualifiedTable = voicePostgresTableOf(schema, table);
   const rows = await sql.unsafe(
     `SELECT manifest_json, artifact_index_json, payload FROM ${qualifiedTable} WHERE run_id = $1`,
     [source.runId],
@@ -1752,16 +1758,15 @@ const deliverObservabilityExportToPostgres = async (input: {
     );
   }
 
-  const schema = normalizeObservabilityIdentifier(
-    input.destination.schemaName ?? "public",
+  const schema = voicePostgresSchemaOf(
+    input.destination.schemaName,
+    normalizeObservabilityIdentifier,
   );
   const table = normalizeObservabilityIdentifier(input.destination.tableName);
-  const qualifiedTable = `${quoteObservabilityIdentifier(schema)}.${quoteObservabilityIdentifier(table)}`;
+  const qualifiedTable = voicePostgresTableOf(schema, table);
   const record = buildObservabilityExportDatabaseRecord(input);
 
-  await sql.unsafe(
-    `CREATE SCHEMA IF NOT EXISTS ${quoteObservabilityIdentifier(schema)}`,
-  );
+  await ensureVoicePostgresSchema(sql, schema);
   await sql.unsafe(
     `CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
 			run_id TEXT PRIMARY KEY,
@@ -1777,7 +1782,7 @@ const deliverObservabilityExportToPostgres = async (input: {
   await sql.unsafe(
     `INSERT INTO ${qualifiedTable}
 		 (run_id, checked_at, status, export_status, artifact_count, manifest_json, artifact_index_json, payload)
-		 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb)
+		 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb, $8::text::jsonb)
 		 ON CONFLICT (run_id) DO UPDATE SET
 			checked_at = EXCLUDED.checked_at,
 			status = EXCLUDED.status,

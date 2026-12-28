@@ -1,3 +1,8 @@
+import {
+  ensureVoicePostgresSchema,
+  voicePostgresSchemaOf,
+  voicePostgresTableOf,
+} from "../core/postgresSchema";
 import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
 import { checkBridge } from "./inbound";
 import { escapeHtml } from "../internal/html";
@@ -248,7 +253,7 @@ export type VoiceSQLiteTelnyxWebhookEventStoreOptions =
 export type VoicePostgresTelnyxWebhookEventStoreOptions =
   VoiceTelnyxWebhookEventStoreOptions & {
     connectionString?: string;
-    schemaName?: string;
+    schemaName?: string | null;
     sql?: VoicePostgresClient;
     tableName?: string;
     tablePrefix?: string;
@@ -659,8 +664,9 @@ const createVoiceTelnyxPostgresClient = async (
 const resolveTelnyxEventQualifiedTableName = (
   options: VoicePostgresTelnyxWebhookEventStoreOptions,
 ) => {
-  const schema = normalizeTelnyxStoreIdentifierSegment(
-    options.schemaName ?? "public",
+  const schema = voicePostgresSchemaOf(
+    options.schemaName,
+    normalizeTelnyxStoreIdentifierSegment,
   );
   const table = resolveTelnyxEventTableName({
     fallback: "telnyx_webhook_events",
@@ -668,22 +674,23 @@ const resolveTelnyxEventQualifiedTableName = (
     tablePrefix: options.tablePrefix,
   });
 
-  return `${quoteTelnyxStoreIdentifier(schema)}.${quoteTelnyxStoreIdentifier(table)}`;
+  return voicePostgresTableOf(schema, table);
 };
 
 export const createVoicePostgresTelnyxWebhookEventStore = (
   options: VoicePostgresTelnyxWebhookEventStoreOptions = {},
 ): VoiceTelnyxWebhookEventStore => {
   const qualifiedTableName = resolveTelnyxEventQualifiedTableName(options);
-  const schemaMatch = qualifiedTableName.match(/^"([^"]+)"\./);
   const client = createVoiceTelnyxPostgresClient(options);
   const initialized = (async () => {
     const sql = await client;
-    if (schemaMatch?.[1]) {
-      await sql.unsafe(
-        `CREATE SCHEMA IF NOT EXISTS ${quoteTelnyxStoreIdentifier(schemaMatch[1])}`,
-      );
-    }
+    await ensureVoicePostgresSchema(
+      sql,
+      voicePostgresSchemaOf(
+        options.schemaName,
+        normalizeTelnyxStoreIdentifierSegment,
+      ),
+    );
     await sql.unsafe(
       `CREATE TABLE IF NOT EXISTS ${qualifiedTableName} (
 				event_id TEXT PRIMARY KEY,
