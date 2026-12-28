@@ -4568,3 +4568,9 @@ Keep PAAS capture disabled until these integrations are ready.
 7. Replace raw sendAudio calls with stream.beginCapture({kind:"manual",registration,deviceId}, signal), await lease.activate(), use lease.send(pcm) and lease.stop(). Each connection has its own ordered grant IDs and frame counters. The capture hook may forward its frame once synchronously. Never save callbacks for reuse. Keep provider charges under the whole-session reservation and preserve interruption recovery from 0.15.
 
 Before enabling native routes, run real-device enrollment, assertion, revocation and switch drills with production registration policies. Release testing uses synthetic browser audio, offline verdict and assertion fixtures and native compilation.
+
+## Apps that may not create schemas
+
+On a shared database an app usually owns one schema and may not make more. Pass
+`schemaName: null` to any PostgreSQL store to keep its tables in the
+connection's own schema.

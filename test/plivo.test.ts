@@ -85,6 +85,7 @@ const createFakePostgresClient = (): VoicePostgresClient => {
   return {
     unsafe: async (query, parameters = []) => {
       const normalized = query.replace(/\s+/g, " ").trim().toUpperCase();
+      if (normalized.startsWith("SELECT 1 FROM PG_NAMESPACE")) return [];
       if (
         normalized.startsWith("CREATE SCHEMA IF NOT EXISTS") ||
         normalized.startsWith("CREATE TABLE IF NOT EXISTS")

@@ -1,3 +1,8 @@
+import {
+  ensureVoicePostgresSchema,
+  voicePostgresSchemaOf,
+  voicePostgresTableOf,
+} from "../core/postgresSchema";
 import { inboundRoutes, type ManagedInbound } from "../telephony/inbound";
 import { checkBridge } from "./inbound";
 import { escapeHtml } from "../internal/html";
@@ -212,7 +217,7 @@ export type VoiceSQLitePlivoWebhookNonceStoreOptions =
 export type VoicePostgresPlivoWebhookNonceStoreOptions =
   VoicePlivoWebhookNonceStoreOptions & {
     connectionString?: string;
-    schemaName?: string;
+    schemaName?: string | null;
     sql?: VoicePostgresClient;
     tableName?: string;
     tablePrefix?: string;
@@ -774,8 +779,9 @@ const createVoicePlivoPostgresClient = async (
 const resolvePlivoNonceQualifiedTableName = (
   options: VoicePostgresPlivoWebhookNonceStoreOptions,
 ) => {
-  const schema = normalizePlivoStoreIdentifierSegment(
-    options.schemaName ?? "public",
+  const schema = voicePostgresSchemaOf(
+    options.schemaName,
+    normalizePlivoStoreIdentifierSegment,
   );
   const table = resolvePlivoNonceTableName({
     fallback: "plivo_webhook_nonces",
@@ -783,22 +789,23 @@ const resolvePlivoNonceQualifiedTableName = (
     tablePrefix: options.tablePrefix,
   });
 
-  return `${quotePlivoStoreIdentifier(schema)}.${quotePlivoStoreIdentifier(table)}`;
+  return voicePostgresTableOf(schema, table);
 };
 
 export const createVoicePostgresPlivoWebhookNonceStore = (
   options: VoicePostgresPlivoWebhookNonceStoreOptions = {},
 ): VoicePlivoWebhookNonceStore => {
   const qualifiedTableName = resolvePlivoNonceQualifiedTableName(options);
-  const schemaMatch = qualifiedTableName.match(/^"([^"]+)"\./);
   const client = createVoicePlivoPostgresClient(options);
   const initialized = (async () => {
     const sql = await client;
-    if (schemaMatch?.[1]) {
-      await sql.unsafe(
-        `CREATE SCHEMA IF NOT EXISTS ${quotePlivoStoreIdentifier(schemaMatch[1])}`,
-      );
-    }
+    await ensureVoicePostgresSchema(
+      sql,
+      voicePostgresSchemaOf(
+        options.schemaName,
+        normalizePlivoStoreIdentifierSegment,
+      ),
+    );
     await sql.unsafe(
       `CREATE TABLE IF NOT EXISTS ${qualifiedTableName} (
 				nonce TEXT PRIMARY KEY,

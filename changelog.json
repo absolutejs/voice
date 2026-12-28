@@ -5,6 +5,32 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Saved calls, reviews and events read back as records with Bun's own database client, including the ones already saved",
+					"symbols": [
+						"createVoicePostgresSessionStore",
+						"createVoicePostgresRuntimeStorage"
+					]
+				},
+				{
+					"kind": "changed",
+					"summary": "schemaName: null keeps the tables in the connection's own schema, and a schema that exists is no longer created again",
+					"symbols": [
+						"VoiceObservabilityExportDeliveryDestination",
+						"VoiceObservabilityExportReplaySource",
+						"VoicePostgresStoreOptions",
+						"VoiceTelephonyWebhookSecurityStorePreset",
+						"VoicePostgresTelnyxWebhookEventStoreOptions",
+						"VoicePostgresPlivoWebhookNonceStoreOptions"
+					]
+				}
+			],
+			"date": "2026-12-28",
+			"version": "0.17.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "Require AI 0.16 and accept any Billing 0.28 release, so an app and its AI packages share one copy"
 				}
