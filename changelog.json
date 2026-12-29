@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Publish package-owned offline Doctor diagnostics for managed provider grants and routing plans."
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.17.2"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Saved calls, reviews and events read back as records with Bun's own database client, including the ones already saved",
 					"symbols": [

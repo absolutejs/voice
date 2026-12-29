@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/voice",
-  "version": "0.17.1",
+  "version": "0.17.2",
   "description": "Voice primitives and Elysia plugin for AbsoluteJS",
   "repository": {
     "type": "git",
@@ -22,7 +22,7 @@
   "license": "BUSL-1.1",
   "author": "Alex Kahn",
   "scripts": {
-    "build": "rm -rf dist && bun build ./src/index.ts ./src/spend.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts ./src/health/index.ts --outdir dist --root ./src --target bun --external node-app-attest --external '@absolutejs/billing/*' --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/health --external '@absolutejs/health/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/spend.ts ./src/manifest.ts ./src/client/index.ts ./src/react/index.ts ./src/vue/index.ts ./src/svelte/index.ts ./src/angular/index.ts ./src/testing/index.ts ./src/drizzle/index.ts ./src/health/index.ts --outdir dist --root ./src --target bun --external node-app-attest --external '@absolutejs/billing/*' --external @absolutejs/ai --external '@absolutejs/ai/*' --external @absolutejs/health --external '@absolutejs/health/*' --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/media --external '@absolutejs/media/*' --external @angular/core --external '@angular/core/*' --external typebox --external 'typebox/*' --external drizzle-orm --external 'drizzle-orm/*' --external elysia --external 'elysia/*' --external react --external 'react/*' --external vue --external 'vue/*' && bun build ./src/client/htmxBootstrap.ts --outdir dist/client --target browser --format esm && bun build ./src/embed/index.ts --outfile dist/embed/voice-widget.js --target browser --format iife --minify && bun build ./src/embed/index.ts --outdir dist/embed --target browser --format esm && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit && bun build ./diagnostics/diagnostics.ts --outdir dist --target=bun --minify --metafile=dist/diagnostics.meta.json && bun ./diagnostics/notices.ts",
     "config": "absolute config",
     "format": "absolute prettier --write",
     "knip": "knip",
@@ -36,7 +36,7 @@
     "test:openai": "bun test ./test/live/openai.live.test.ts",
     "typecheck": "absolute typecheck",
     "verify-package": "absolute-manifest verify-package",
-    "check:package": "bun run format && bun run typecheck && bun run test && bun run verify-package && bun run build && NODE_ENV=production bun scripts/check-workflow-production.mjs && absolute-changelog check",
+    "check:package": "bun run format && bun run typecheck && bun run test && bun run verify-package && bun run build && NODE_ENV=production bun scripts/check-workflow-production.mjs && absolute-changelog check && tsc -p diagnostics && bun diagnostics/check.ts",
     "prepublishOnly": "bun run check:package"
   },
   "exports": {
@@ -94,6 +94,10 @@
     "./spend": {
       "types": "./dist/spend.d.ts",
       "import": "./dist/spend.js"
+    },
+    "./diagnostics": {
+      "import": "./dist/diagnostics.js",
+      "types": "./dist/diagnostics.d.ts"
     }
   },
   "typesVersions": {
@@ -174,6 +178,7 @@
     "@absolutejs/absolute": "0.20.0-beta.492",
     "@absolutejs/ai": "0.16.0",
     "@absolutejs/changelog": "^0.10.0",
+    "@absolutejs/doctor": "0.146.0",
     "@absolutejs/health": "0.7.0",
     "@angular/core": "22.0.8",
     "@electric-sql/pglite": "^0.4.5",
@@ -244,6 +249,8 @@
           }
         }
       ]
-    }
+    },
+    "doctorContract": 1,
+    "doctorHostChecks": true
   }
 }
