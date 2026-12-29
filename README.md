@@ -4574,3 +4574,12 @@ Before enabling native routes, run real-device enrollment, assertion, revocation
 On a shared database an app usually owns one schema and may not make more. Pass
 `schemaName: null` to any PostgreSQL store to keep its tables in the
 connection's own schema.
+
+### Offline Doctor checks
+
+Run `absolute-doctor --voice --production` with Doctor 0.146.0 or newer to combine
+shared host checks with this package's `./diagnostics` provider. It inspects
+`managedVoiceProviders.bind` grants and `managedVoiceRouting` render,
+transcribe and model plans without executing application code. Dynamic values
+can be skipped. Confirm actual authorization, deadline, ledger availability,
+config digests and provider health at runtime.
